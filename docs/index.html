@@ -1,577 +1,207 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agora — Phases, Positions and a Consensus Rule for Multi-Agent Debate</title>
-<meta name="description" content="A computational note on Agora, a CLI that runs structured multi-agent AI debates: fixed phases, a POSITION line per turn, a word-level consensus score and an early-stop rule.">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
-  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false})"></script>
-<style>
-@font-face{font-family:"LM";src:url("https://cdn.jsdelivr.net/npm/latex.css/fonts/LM-regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:"LM";src:url("https://cdn.jsdelivr.net/npm/latex.css/fonts/LM-italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
-@font-face{font-family:"LM";src:url("https://cdn.jsdelivr.net/npm/latex.css/fonts/LM-bold.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
-@font-face{font-family:"LM";src:url("https://cdn.jsdelivr.net/npm/latex.css/fonts/LM-bold-italic.woff2") format("woff2");font-weight:700;font-style:italic;font-display:swap}
-:root{--ink:#111;--muted:#555;--rule:#111;--paper:#fffffc;--accent:#8b0000;--soft:#f3f1ea}
-*{box-sizing:border-box}
-html{background:var(--paper)}
-body{font-family:"LM","Latin Modern Roman","Computer Modern Serif",Georgia,serif;color:var(--ink);background:var(--paper);
-  max-width:80ch;margin:0 auto;padding:3rem 1.25rem 4rem;font-size:1.05rem;line-height:1.6;counter-reset:sec fig tab alg;
-  text-rendering:optimizeLegibility;hyphens:auto}
-p{text-align:justify;margin:0 0 .9em}
-a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-header.title{text-align:center;margin-bottom:2.2rem}
-header.title h1{font-size:2.1rem;font-weight:400;margin:0 0 .6rem;line-height:1.2}
-header.title .author{font-variant:small-caps;letter-spacing:.03em}
-header.title .meta{color:var(--muted);font-size:.92rem;margin-top:.3rem}
-.abstract{margin:0 auto 1.6rem;max-width:62ch;font-size:.95rem}
-.abstract h2{text-align:center;font-size:1rem;font-weight:700;margin:0 0 .4rem}
-.contents{font-size:.92rem;text-align:center;margin-bottom:2.4rem}
-.contents b{font-weight:700;margin-right:.4em}
-.contents a{margin:0 .35em;white-space:nowrap}
-main h2{font-size:1.35rem;font-weight:700;margin:2.4rem 0 .8rem;counter-increment:sec;counter-reset:sub}
-main h2::before{content:counter(sec);margin-right:1em}
-main h3{font-size:1.1rem;font-weight:700;margin:1.6rem 0 .6rem;counter-increment:sub}
-main h3::before{content:counter(sec) "." counter(sub);margin-right:1em}
-main h2.unnumbered::before,main h3.unnumbered::before{content:none}
-main h2.unnumbered{counter-increment:none}
-.katex-display{margin:1.1em 0;overflow-x:auto;overflow-y:hidden;padding:.2em 0}
-.definition,.remark{margin:1.1em 0}
-.definition::before{content:"Definition. ";font-weight:700}
-.remark::before{content:"Remark. ";font-style:italic}
-.algorithm{border-top:1.5px solid var(--rule);border-bottom:1.5px solid var(--rule);margin:1.6em 0;padding:0 0 .4em;counter-increment:alg}
-.algorithm .alg-title{border-bottom:.8px solid var(--rule);padding:.35em 0;margin-bottom:.4em}
-.algorithm .alg-title::before{content:"Algorithm " counter(alg) " ";font-weight:700}
-.algorithm ol{margin:0;padding-left:2.2em;font-size:.97rem}
-.algorithm li{margin:.15em 0}
-.algorithm .kw{font-weight:700}
-.algorithm .ind{padding-left:1.4em}
-figure{margin:2em 0;counter-increment:fig}
-figure.table{counter-increment:tab}
-figcaption{font-size:.92rem;font-style:italic;margin-top:.6em;text-align:justify}
-figcaption::before{content:"Figure " counter(fig) ": ";font-style:normal;font-weight:700}
-figure.table figcaption{margin:0 0 .6em}
-figure.table figcaption::before{content:"Table " counter(tab) ": "}
-table{border-collapse:collapse;margin:0 auto;font-size:.95rem;width:100%}
-thead th{border-top:1.5px solid var(--rule);border-bottom:.8px solid var(--rule);padding:.35em .7em;text-align:left;font-weight:700}
-tbody td{padding:.3em .7em;vertical-align:top}
-tbody tr:last-child td{border-bottom:1.5px solid var(--rule)}
-.panel{border:.8px solid #bbb;background:#fff;padding:.8rem}
-.panel canvas{display:block;width:100%;height:auto;background:#fff}
-.controls{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:center;margin-top:.6rem;font-size:.9rem}
-.controls button{font:inherit;font-size:.88rem;border:.8px solid var(--ink);background:var(--paper);padding:.15em .8em;cursor:pointer}
-.controls button:focus-visible,.controls input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.controls label{display:inline-flex;align-items:center;gap:.4em}
-.controls input[type=range]{width:9em;accent-color:#1f4e79}
-.readout{font-variant-numeric:tabular-nums}
-.readout i{margin-right:.2em}
-.legend{display:flex;flex-wrap:wrap;gap:.3rem 1rem;font-size:.85rem;margin-top:.4rem}
-.legend>span::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.35em;vertical-align:-.05em;background:var(--c)}
-.legend>span.line::before{height:0;border-top:2px dashed var(--c);width:1.2em;vertical-align:.25em}
-.noscript{font-size:.9rem;color:var(--muted)}
-.turns{font-size:.86rem;margin-top:.7rem;border-top:.8px solid #ddd;padding-top:.5rem}
-.turns div{display:grid;grid-template-columns:11em 1fr 3.2em;gap:.6em;padding:.1em 0}
-.turns .who{font-variant:small-caps}
-.turns .pi{text-align:right;font-variant-numeric:tabular-nums}
-.phases{display:flex;gap:3px;margin:.2rem 0 .4rem;flex-wrap:wrap}
-.phases div{flex:1 1 3.4em;min-width:3.4em;text-align:center;font-size:.78rem;padding:.35em .1em;color:#fff;line-height:1.25}
-.phases div b{display:block;font-size:.85rem}
-.pos-in{font:inherit;font-size:.95rem;width:100%;padding:.35em .5em;border:.8px solid var(--ink);background:var(--paper)}
-.chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.5rem}
-.chips button{font:inherit;font-size:.8rem;border:.8px solid #999;background:var(--soft);padding:.05em .55em;cursor:pointer}
-.hits{font-size:.9rem;margin-top:.6rem}
-.hits code{background:var(--soft);padding:0 .25em}
-code{hyphens:none;white-space:nowrap}pre code{white-space:pre}
-pre,code{font-family:"Latin Modern Mono","CMU Typewriter Text",ui-monospace,Menlo,monospace;font-size:.88rem}
-pre{background:var(--soft);padding:.8em 1em;overflow-x:auto;border-left:2px solid var(--rule);margin:1em 0}
-.copy{font:inherit;font-size:.82rem;border:.8px solid var(--ink);background:var(--paper);padding:.05em .6em;cursor:pointer;margin-top:-.4em}
-footer{margin-top:3rem;padding-top:.8rem;border-top:.8px solid #bbb;font-size:.85rem;color:var(--muted);text-align:center}
-@media (max-width:560px){body{font-size:1rem;padding-top:2rem}header.title h1{font-size:1.6rem}p{text-align:left}
-  .turns div{grid-template-columns:1fr 3em}.turns .who{grid-column:1/-1}}
-@media print{.controls,.copy,.chips{display:none}body{max-width:none}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agora</title>
+  <meta name="description" content="A computational note on Agora, a CLI for structured multi-agent AI debates: fixed phases, a POSITION line per turn, a word-level consensus score and a rule that can end the debate early.">
+  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='white' width='32' height='32'/%3E%3Cpath d='M16 5 L27 26 H22 L16 13 L10 26 H5 Z' fill='black'/%3E%3C/svg%3E">
 </head>
 <body>
+  <article class="paper">
+    <header class="running">
+      <span>Agora</span>
+      <span>a computational note</span>
+    </header>
 
-<header class="title">
-  <h1>Agora: Phases, Positions and a Consensus Rule for Multi-Agent Debate</h1>
-  <div class="author">Bernhard Brugger</div>
-  <div class="meta">A computational note · November 2026 · <a href="https://github.com/bernhardbrugger/agora">source</a></div>
-</header>
+    <header class="titleblock">
+      <h1>Agora</h1>
+      <p class="subtitle">Fixed phases, one position line per turn, and a consensus score that can end the debate</p>
+      <p class="meta">Public note. The demonstration debate is fictional text written for this page.</p>
+    </header>
 
-<section class="abstract">
-  <h2>Abstract</h2>
-  <p>Agora is a command-line tool in which several language-model agents debate a topic. A debate follows fixed phases: opening, rebuttal, cross-examination, closing. Every turn ends with a one-sentence <code>POSITION:</code> line. From these lines and the words of each round, Agora computes a consensus score without calling a model, and it can end the debate early once the score passes a threshold. This note states the phase map, the polarity of a position line, the consensus score, the stopping rule and the repeat test of the scorecard as equations. Three figures run JavaScript ports of these functions in the page. The demonstration debate is a short fictional text written for this page, not model output. The score measures shared words and stated stances. It does not measure whether an argument is right.</p>
-</section>
+    <section class="abstract" id="abstract">
+      <h2>Abstract</h2>
+      <p>Agora is a command-line tool in which several language-model agents debate a topic. The rounds follow fixed phases: opening, rebuttal, cross-examination, closing. Every turn ends with a one-sentence <code>POSITION:</code> line. From those lines and the words of each round, Agora computes a consensus score without calling a model, and with one flag it ends the debate early once the score passes a threshold. This note writes the phase map, the polarity of a position line, the score, the stopping rule and the repeat test of the scorecard as equations, and the three figures run the same functions in the page. The score measures shared words and stated stances. It does not measure whether an argument is right, and the figures do not show model output.</p>
+      <p class="keywords"><span>Keywords.</span> multi-agent debate, moderation, Jaccard similarity, early stopping.</p>
+    </section>
 
-<nav class="contents"><b>Contents.</b>
-  <a href="#s-phases">1 Phases</a>
-  <a href="#s-positions">2 Positions</a>
-  <a href="#s-consensus">3 Consensus</a>
-  <a href="#s-stop">4 Early stop</a>
-  <a href="#s-scorecard">5 Scorecard</a>
-  <a href="#s-use">6 Usage</a>
-  <a href="#s-limits">7 Limitations</a>
-</nav>
+    <p class="contents"><span class="label">Contents.</span>
+      <a href="#phases">1 Phases</a>
+      <a href="#positions">2 Positions</a>
+      <a href="#consensus">3 Consensus</a>
+      <a href="#stop">4 Early stop</a>
+      <a href="#scorecard">5 Scorecard</a>
+      <a href="#install">6 Running it</a>
+    </p>
 
-<main>
-<h2 id="s-phases">Phases</h2>
-<p>A debate has \(M\) speakers and \(N\) rounds (default \(N = 5\)). In round \(r\) every speaker gives one turn, in a fixed order. The round's phase \(\varphi(r, N)\) decides what a turn must do: state a thesis, quote and counter a named argument, put questions to a named opponent, or close with a final position, the strongest opposing point and one area of common ground.</p>
-$$
-\varphi(r, N) =
-\begin{cases}
-\text{opening} & r = 1,\\
-\text{closing} & r = N,\ r \gt 1,\\
-\text{cross-examination} & N \ge 4,\ r = N - 1,\\
-\text{rebuttal} & \text{otherwise.}
-\end{cases}
-\tag{1}
-$$
-<p>Equation (1) is checked from top to bottom, so a one-round debate is a single opening. Debates with fewer than four rounds have no cross-examination. A <em>format</em> (committee, court, red team, parliament) replaces Eq. (1) with its own fixed list of four phases.</p>
+    <section id="phases">
+      <h2 class="section"><span class="no">1</span>Phases</h2>
+      <p>A debate has <i>M</i> speakers and <i>N</i> rounds, five by default. In round <i>r</i> every speaker gives one turn, always in the same order. The phase of the round decides what a turn must do: state a thesis, quote and counter a named argument, put questions to a named opponent, or close with a final position, the strongest opposing point and one area of common ground.</p>
+      <div class="equation">
+        <div class="body" id="tex-1"></div>
+        <div class="eqno">(1)</div>
+      </div>
+      <p class="noindent">The cases of (1) are read from the top, so a one-round debate is a single opening, and a debate with fewer than four rounds has no cross-examination. A <i>format</i> (committee, court, red team, parliament) replaces (1) with its own list of four phases.</p>
+      <figure>
+        <svg id="phase-svg" class="phases" viewBox="0 0 660 96" role="img" aria-label="Phase of every round for the chosen number of rounds"></svg>
+        <ul class="legend">
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" fill="#000"></rect></svg> opening</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" fill="#fff" stroke="#000"></rect></svg> rebuttal</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><defs><pattern id="hatch-key" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#000" stroke-width="1.2"></line></pattern></defs><rect x="1" y="1" width="14" height="14" fill="url(#hatch-key)" stroke="#000"></rect></svg> cross-examination</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" fill="#9a9a9a"></rect></svg> closing</li>
+        </ul>
+        <p class="controls"><label style="margin-left:0"><i>N</i> <input id="phase-n" type="range" min="1" max="12" step="1" value="5" aria-label="number of rounds N"> <output id="phase-n-out">5</output></label></p>
+        <figcaption><span class="label">Figure 1:</span> Equation (1) for the chosen <i>N</i>. Cross-examination appears at <i>N</i> = 4, and every round beyond that adds one rebuttal.</figcaption>
+      </figure>
+      <p>Before each round from the second on, a moderator (one more model call) reads the transcript and may add a challenge: when the speakers argue past each other, repeat themselves, or leave out a dimension of the topic. A bare <code>NONE</code> reply means no challenge. After the last round the moderator writes the synthesis. Algorithm 1 is the whole run.</p>
+      <div class="algorithm">
+        <div class="alghead"><span>Algorithm 1</span> One debate</div>
+        <ol>
+          <li>Set <i>r</i> = 0. While <i>r</i> &lt; <i>N</i>, increase <i>r</i> and take the phase from (1).</li>
+          <li>From <i>r</i> = 2 on, let the moderator add a challenge or reply <code>NONE</code>.</li>
+          <li>Let each speaker answer in turn. The answer ends with <code>POSITION:</code> and a <code>CRUX:</code> line, and from round 2 on also a <code>STEELMAN:</code> line.</li>
+          <li>Compute <i>C<sub>r</sub></i> by (2)&ndash;(5). If (6) holds, set <i>N</i> = <i>r</i> + 1.</li>
+          <li>After the last round, let the moderator write the synthesis, then build the scorecard of Section 5 from the transcript.</li>
+        </ol>
+      </div>
+    </section>
 
-<figure id="fig-phases">
-  <div class="panel">
-    <div class="phases" id="ph-strip" aria-live="polite"></div>
-    <div class="legend">
-      <span style="--c:#1f4e79">opening</span><span style="--c:#7a5c00">rebuttal</span>
-      <span style="--c:#2e6b3a">cross-examination</span><span style="--c:#8b0000">closing</span>
-    </div>
-    <div class="controls">
-      <label for="ph-n"><i>N</i>&nbsp;=</label>
-      <input id="ph-n" type="range" min="1" max="12" value="5" aria-label="number of rounds N">
-      <span class="readout" id="ph-n-out">5</span>
-    </div>
-    <noscript><p class="noscript">For N = 5 the phases are opening, rebuttal, rebuttal, cross-examination, closing.</p></noscript>
-  </div>
-  <figcaption>The phase map of Eq. (1) for a chosen number of rounds \(N\). Move the slider: cross-examination appears at \(N = 4\), and every extra round adds one rebuttal.</figcaption>
-</figure>
+    <section id="positions">
+      <h2 class="section"><span class="no">2</span>Positions</h2>
+      <p>Let <i>s<sub>i</sub></i> be the text after <code>POSITION:</code> in the turn of speaker <i>i</i>, in lower case, and let <i>s′<sub>i</sub></i> be the same text with every “should not” removed. Two fixed word lists decide its sign.</p>
+      <dl>
+        <dt>For-words <i>F</i>.</dt>
+        <dd>support, favor, favour, agree, endorse, beneficial, for, yes, should.</dd>
+        <dt>Against-words <i>A</i>.</dt>
+        <dd>oppose, against, reject, harmful, disagree, no, should not, bad.</dd>
+      </dl>
+      <p class="noindent">With <i>W</i>(<i>s</i>) the entries of <i>F</i> &cup; <i>A</i> that occur in <i>s</i> as whole words, the polarity of the line is</p>
+      <div class="equation">
+        <div class="body" id="tex-2"></div>
+        <div class="eqno">(2)</div>
+      </div>
+      <p class="noindent">Equation (2) counts distinct for-words, subtracts distinct against-words and caps the result at &plusmn;1. Removing “should not” first keeps it from also counting as “should”. A turn without the line has <i>&pi;<sub>i</sub></i> = 0. The scorecard calls <i>&pi;<sub>i</sub></i> &gt; 0 <i>for</i>, <i>&pi;<sub>i</sub></i> &lt; 0 <i>against</i> and <i>&pi;<sub>i</sub></i> = 0 <i>neutral</i>.</p>
+      <figure>
+        <p class="fieldlabel"><label for="pos-in"><code>POSITION:</code></label></p>
+        <input id="pos-in" class="field" type="text" value="I oppose Sunday opening for now." autocomplete="off" spellcheck="false">
+        <p class="chips" id="pos-chips">
+          <button type="button">I oppose Sunday opening for now.</button>
+          <button type="button">Cities should not ban cars.</button>
+          <button type="button">Economic growth comes before everything.</button>
+          <button type="button">I support it, but it is no panacea.</button>
+          <button type="button">Neutral until a trial shows demand.</button>
+        </p>
+        <p class="protocol" id="pos-out" aria-live="polite"></p>
+        <figcaption><span class="label">Figure 2:</span> Equation (2) on a typed line. The first example is from the debate in Figure 3. It opposes, yet “for now” adds a for-word, so <i>&pi;</i> = 0. In the third, “economic” and “before” match neither “no” nor “for”, because only whole words count.</figcaption>
+      </figure>
+    </section>
 
-<p>Before each round from \(r = 2\) on, a moderator (one more model call) reads the transcript and may add a challenge, for example when the speakers argue past each other or repeat themselves. A bare <code>NONE</code> reply means no intervention. After the last round the moderator writes a synthesis. Algorithm 1 shows the whole run.</p>
+    <section id="consensus">
+      <h2 class="section"><span class="no">3</span>Consensus</h2>
+      <p>For round <i>r</i>, let <i>K<sub>i</sub></i> be the keyword set of speaker <i>i</i>’s whole turn: its distinct words of four or more letters, lower case, minus a fixed list of about seventy English and German filler words. Their mean pairwise Jaccard similarity is</p>
+      <div class="equation">
+        <div class="body" id="tex-3"></div>
+        <div class="eqno">(3)</div>
+      </div>
+      <p class="noindent">where a pair of two empty sets counts 0.5 and a pair with one empty set counts 0. The agreement of stances is one minus the population variance of the polarities, with <i>&pi;&#772;</i> their mean:</p>
+      <div class="equation">
+        <div class="body" id="tex-4"></div>
+        <div class="eqno">(4)</div>
+      </div>
+      <p class="noindent">The score combines the two, and falls back to word overlap alone when nobody states a polar position:</p>
+      <div class="equation">
+        <div class="body" id="tex-5"></div>
+        <div class="eqno">(5)</div>
+      </div>
+      <p class="noindent">A single speaker gives <i>C<sub>r</sub></i> = 1. The terminal prints <i>C<sub>r</sub></i> after each round as a meter with a trend arrow.</p>
+    </section>
 
-<div class="algorithm">
-  <div class="alg-title">One debate</div>
-  <ol>
-    <li><span class="kw">input:</span> topic, speakers \(1..M\), rounds \(N\), threshold \(\theta\), flag <i>dynamic</i></li>
-    <li>\(r \leftarrow 0\)</li>
-    <li><span class="kw">while</span> \(r \lt N\) <span class="kw">do</span></li>
-    <li class="ind">\(r \leftarrow r + 1\); phase \(\leftarrow \varphi(r, N)\) by Eq. (1)</li>
-    <li class="ind"><span class="kw">if</span> \(r \ge 2\) <span class="kw">then</span> the moderator may add a challenge</li>
-    <li class="ind"><span class="kw">for</span> \(i = 1..M\): speaker \(i\) answers, ending with <code>POSITION:</code> \(s_i\)</li>
-    <li class="ind">compute \(C_r\) by Eqs. (2)&ndash;(5)</li>
-    <li class="ind"><span class="kw">if</span> the condition of Eq. (6) holds <span class="kw">then</span> \(N \leftarrow r + 1\)</li>
-    <li>the moderator writes the synthesis; build the scorecard (Section 5)</li>
-    <li><span class="kw">return</span> report, JSON transcript, optional HTML replay</li>
-  </ol>
-</div>
+    <section id="stop">
+      <h2 class="section"><span class="no">4</span>Early stop</h2>
+      <p>With <code>--dynamic</code>, a debate that has converged skips its remaining rebuttals and goes straight to closing. With threshold <i>&theta;</i>, 0.75 unless <code>--convergence</code> says otherwise, after round <i>r</i>:</p>
+      <div class="equation">
+        <div class="body" id="tex-6"></div>
+        <div class="eqno">(6)</div>
+      </div>
+      <p class="noindent">Rule (6) never fires after the opening, and it always leaves exactly one closing round. Rounds already played keep their phase. Figure 3 runs Algorithm 1 on a short fictional debate about whether a town library should open on Sundays, with (2)&ndash;(6) computed in the page.</p>
+      <figure>
+        <svg id="chart" class="chart" viewBox="0 0 660 372" role="img" aria-label="Consensus score per round of the demonstration debate, with each speaker's stance and the threshold"></svg>
+        <ul class="legend">
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.6" fill="#000"></circle></svg> for</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.4" y="3.4" width="9.2" height="9.2" fill="#000"></rect></svg> against</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.2" fill="#fff" stroke="#000" stroke-width="1.1"></circle></svg> neutral</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><line x1="0" y1="8" x2="16" y2="8" stroke="#000" stroke-width="1.1" stroke-dasharray="3 2.5"></line></svg> threshold <i>&theta;</i></li>
+        </ul>
+        <div class="bars">
+          <div><span><i>J</i></span><span class="track"><span class="fill" id="fill-j"></span></span><span class="val" id="num-j">&ndash;</span></div>
+          <div><span><i>P</i></span><span class="track"><span class="fill" id="fill-p"></span></span><span class="val" id="num-p">&ndash;</span></div>
+          <div><span><i>C</i></span><span class="track"><span class="floor" id="theta-tick"></span><span class="fill" id="fill-c"></span></span><span class="val" id="num-c">&ndash;</span></div>
+        </div>
+        <p class="protocol" id="protocol" aria-live="polite"></p>
+        <table class="turns">
+          <thead><tr><th>Speaker</th><th>Position line</th><th><i>&pi;</i></th></tr></thead>
+          <tbody id="turns"></tbody>
+        </table>
+        <p class="controls">
+          <button type="button" id="pause">Pause</button><button type="button" id="reset">Reset</button>
+          <label><input id="dyn" type="checkbox" checked> <code>--dynamic</code></label>
+          <label><i>&theta;</i> <input id="theta" type="range" min="0.40" max="0.95" step="0.01" value="0.75" aria-label="threshold theta"> <output id="theta-out">0.75</output></label>
+        </p>
+        <figcaption><span class="label">Figure 3:</span> The demonstration debate, round by round. The marks under each round are the three speakers’ stances from (2), and the bars are (3)&ndash;(5) for the round just played, with the tick on <i>C</i> at <i>&theta;</i>. At the default <i>&theta;</i> = 0.75 the third round crosses the dashed line, and (6) makes the fourth round the closing one. Above 0.83, or without <code>--dynamic</code>, all five rounds run, and in the cross-examination the stances split again. The texts were written for this page. On them, the page gives the same values as <code>agora/debate.py</code>.</figcaption>
+      </figure>
+    </section>
 
-<h2 id="s-positions">Positions</h2>
-<p>Let \(s_i\) be the text after <code>POSITION:</code> in the turn of speaker \(i\), in lower case. Let \(F\) = {support, favor, favour, agree, endorse, beneficial, for, yes, should} be the <em>for</em> words and \(A\) = {oppose, against, reject, harmful, disagree, no, should not, bad} the <em>against</em> words. Let \(W(s)\) be the set of entries of \(F \cup A\) that occur in \(s\) as whole words, and \(s'\) be \(s\) with every “should not” removed. The polarity of the line is</p>
-$$
-\pi_i = \operatorname{clip}_{[-1,\,1]}\Bigl(\,\lvert F \cap W(s_i') \rvert \;-\; \lvert A \cap W(s_i) \rvert\,\Bigr).
-\tag{2}
-$$
-<p>Equation (2) counts the distinct for-words, subtracts the distinct against-words, and caps the result at \(\pm 1\). The removal of “should not” keeps it from also counting as “should”. A turn without a <code>POSITION:</code> line has \(\pi_i = 0\). The scorecard maps \(\pi_i \gt 0\) to <i>for</i>, \(\pi_i \lt 0\) to <i>against</i> and \(\pi_i = 0\) to <i>neutral</i>.</p>
+    <section id="scorecard">
+      <h2 class="section"><span class="no">5</span>Scorecard</h2>
+      <p>Every report ends with a scorecard computed from the JSON transcript, again without a model. It scores the debate, not the truth of the topic. For speaker <i>i</i>, let <i>&sigma;</i> be the word set of a sentence with at least eight words outside the <code>POSITION:</code>, <code>STEELMAN:</code> and <code>CRUX:</code> lines, and let <i>&Sigma;<sub>i</sub></i> hold the word sets of that speaker’s earlier sentences. The sentence counts as a repeat when</p>
+      <div class="equation">
+        <div class="body" id="tex-7"></div>
+        <div class="eqno">(7)</div>
+      </div>
+      <p class="noindent">so a restated argument is caught only when its words stay the same, and a paraphrase passes. Table 1 gives the other columns.</p>
+      <table class="cols">
+        <caption><span class="label">Table 1:</span> Columns of the scorecard. Each is a word pattern on the transcript. None checks meaning or facts.</caption>
+        <thead><tr><th>Column</th><th>Rule</th></tr></thead>
+        <tbody>
+          <tr><td>Stance by round</td><td>Sign of (2). A dash when the turn has no <code>POSITION:</code> line.</td></tr>
+          <tr><td>Shifts, Moved</td><td>Changes between stated stances. Moved when the first and last stated stance differ.</td></tr>
+          <tr><td>Repeats</td><td>Sentences that satisfy (7).</td></tr>
+          <tr><td>Sources</td><td>Distinct inline <code>[source: …]</code> citations. Listed, never opened.</td></tr>
+          <tr><td>Unsupported</td><td>Sentences with a figure (per cent, million, billion, a multiple) or a study cue, and no citation.</td></tr>
+          <tr><td>Steelman</td><td>Turns from round 2 on that state the other side’s best argument in a <code>STEELMAN:</code> line.</td></tr>
+          <tr><td>Crux</td><td>Turns that name, in a <code>CRUX:</code> line, the question that would change the speaker’s position.</td></tr>
+        </tbody>
+      </table>
+      <div class="remark">
+        <p><span class="env">Remark.</span> Speakers can be given evidence cards <i>E</i><sub>1</sub>, <i>E</i><sub>2</sub>, … from local files or from read-only calls to a local MCP server. A citation of a card that was never given is flagged. Whether a card says what a speaker claims is not checked.</p>
+      </div>
+    </section>
 
-<figure id="fig-polarity">
-  <div class="panel">
-    <label for="pos-in" style="font-size:.9rem">POSITION:</label>
-    <input id="pos-in" class="pos-in" type="text" value="I oppose Sunday opening for now." autocomplete="off" spellcheck="false">
-    <div class="chips" id="pos-chips">
-      <button type="button">I oppose Sunday opening for now.</button>
-      <button type="button">Cities should not ban cars.</button>
-      <button type="button">Economic growth comes before everything.</button>
-      <button type="button">I support it, but it is no panacea.</button>
-      <button type="button">Neutral until a trial shows demand.</button>
-    </div>
-    <div class="hits" id="pos-hits" aria-live="polite"></div>
-    <noscript><p class="noscript">“I oppose Sunday opening for now.” contains “oppose” and “for”, so its polarity is 0.</p></noscript>
-  </div>
-  <figcaption>Eq. (2) applied to a typed position line. The default line is from the demonstration in Section 4: it opposes, yet “for now” adds a for-word, so \(\pi = 0\). “Economic” and “before” do not match “no” and “for”, because only whole words count.</figcaption>
-</figure>
-
-<h2 id="s-consensus">Consensus</h2>
-<p>For round \(r\), let \(K_i\) be the keyword set of speaker \(i\)'s whole turn: the distinct words of four or more letters, in lower case, minus a fixed list of about 70 English and German filler words. The mean pairwise Jaccard similarity is</p>
-$$
-J_r = \frac{2}{M(M-1)} \sum_{i \lt j} \frac{\lvert K_i \cap K_j \rvert}{\lvert K_i \cup K_j \rvert},
-\tag{3}
-$$
-<p>where a pair with two empty sets counts 0.5 and a pair with one empty set counts 0. Equation (3) is high when the speakers use the same content words. The agreement of stances is one minus the population variance of the polarities, with \(\bar\pi\) their mean:</p>
-$$
-P_r = \max\Bigl(0,\; 1 - \frac{1}{M}\sum_{i=1}^{M} (\pi_i - \bar\pi)^2\Bigr).
-\tag{4}
-$$
-<p>Equation (4) is 1 when all speakers state the same polarity and falls as they split. The consensus score combines both:</p>
-$$
-C_r =
-\begin{cases}
-0.6\,J_r + 0.4\,P_r & \text{if some } \pi_i \ne 0,\\
-J_r & \text{if all } \pi_i = 0.
-\end{cases}
-\tag{5}
-$$
-<p>Equation (5) falls back to word overlap alone when no speaker states a polar position. A single speaker gives \(C_r = 1\). The terminal shows \(C_r\) after each round as a meter with a trend arrow.</p>
-
-<h2 id="s-stop">Early stop</h2>
-<p>With the <code>--dynamic</code> flag, a debate that has converged skips the rest of its rebuttals and goes straight to closing arguments. With threshold \(\theta\) (default 0.75, set by <code>--convergence</code>), after round \(r\):</p>
-$$
-\begin{gathered}
-\textit{dynamic} \;\wedge\; r \ge 2 \;\wedge\; C_r \ge \theta \;\wedge\; r \lt N \;\wedge\; \varphi(r, N) \ne \text{closing}\\
-\Longrightarrow\;\; N \leftarrow r + 1.
-\end{gathered}
-\tag{6}
-$$
-<p>Equation (6) never stops after the opening round, and it always leaves exactly one closing round. Rounds already played keep their phase; only the rounds still to come follow Eq. (1) with the new \(N\).</p>
-
-<figure id="fig-consensus">
-  <div class="panel">
-    <canvas id="c1" width="720" height="340" aria-label="Consensus score per round of a five-round demonstration debate, with each speaker's polarity and the threshold line"></canvas>
-    <div class="legend">
-      <span style="--c:#1f4e79">for (\(\pi \gt 0\))</span><span style="--c:#8b0000">against (\(\pi \lt 0\))</span>
-      <span style="--c:#999">neutral (\(\pi = 0\))</span><span class="line" style="--c:#7a5c00">threshold \(\theta\)</span>
-    </div>
-    <div class="controls">
-      <button id="c1-toggle" type="button">Pause</button>
-      <button id="c1-reset" type="button">Reset</button>
-      <label><input id="c1-dyn" type="checkbox" checked> dynamic</label>
-      <label for="c1-theta"><i>θ</i></label><input id="c1-theta" type="range" min="0.40" max="0.95" step="0.01" value="0.75" aria-label="threshold theta">
-    </div>
-    <div class="controls">
-      <span class="readout"><i>r</i>=<span id="c1-r">0</span>/<span id="c1-n">5</span></span>
-      <span class="readout"><i>J</i>=<span id="c1-j">–</span></span>
-      <span class="readout"><i>P</i>=<span id="c1-p">–</span></span>
-      <span class="readout"><i>C</i>=<span id="c1-c">–</span></span>
-      <span class="readout"><i>θ</i>=<span id="c1-t">0.75</span></span>
-    </div>
-    <div class="turns" id="c1-turns" aria-live="polite"></div>
-    <noscript><p class="noscript">With θ = 0.75 the scores are 0.35, 0.62 and 0.83; Eq. (6) fires after round 3, and round 4 becomes the closing round with C = 0.76.</p></noscript>
-  </div>
-  <figcaption>A fictional three-speaker debate on whether a town library should open on Sundays, scored round by round with Eqs. (2)&ndash;(5). Dots under each round are the speakers' polarities, and the lines under the chart are the current round's <code>POSITION:</code> lines. With the default \(\theta = 0.75\), round 3 crosses the dashed line and Eq. (6) makes round 4 the closing round. Raise \(\theta\) above 0.83, or turn <i>dynamic</i> off, and all five rounds run, including a cross-examination in which the stances split again. The texts were written for this page; the page's port of the score gives the same values as agora's Python code on them.</figcaption>
-</figure>
-
-<h2 id="s-scorecard">Scorecard</h2>
-<p>Every report ends with a scorecard computed from the JSON transcript, again without a model. It scores the debate, not the truth of the topic. For speaker \(i\) let \(\sigma\) be the word set of a sentence with at least eight words, outside the <code>POSITION:</code>, <code>STEELMAN:</code> and <code>CRUX:</code> lines. The sentence is a <em>repeat</em> when</p>
-$$
-\exists\, \sigma' \in \Sigma_i^{\lt}:\quad \frac{\lvert \sigma \cap \sigma' \rvert}{\lvert \sigma \cup \sigma' \rvert} \ge 0.8,
-\tag{7}
-$$
-<p>where \(\Sigma_i^{\lt}\) holds the word sets of all of speaker \(i\)'s earlier sentences. Equation (7) catches a restated argument only when the words stay the same; a paraphrase passes. Table 1 lists the other columns.</p>
-
-<figure class="table">
-  <figcaption>Scorecard columns. All are word patterns on the transcript; none checks meaning or facts.</figcaption>
-  <table>
-    <thead><tr><th>Column</th><th>Rule</th></tr></thead>
-    <tbody>
-      <tr><td>Stance by round</td><td>sign of \(\pi_i\) from Eq. (2); “-” when the turn has no <code>POSITION:</code> line</td></tr>
-      <tr><td>Shifts, Moved</td><td>changes between stated stances; moved when the first and last stated stance differ</td></tr>
-      <tr><td>Repeats</td><td>sentences that satisfy Eq. (7)</td></tr>
-      <tr><td>Sources</td><td>distinct inline <code>[source: …]</code> citations, listed, never opened</td></tr>
-      <tr><td>Unsupported</td><td>sentences with a figure (%, million, billion, multiple) or a study cue, and no citation</td></tr>
-      <tr><td>Steelman</td><td>turns from round 2 on with a <code>STEELMAN:</code> line, out of those asked</td></tr>
-      <tr><td>Crux</td><td>turns with a <code>CRUX:</code> line naming the question that would change the speaker's position</td></tr>
-    </tbody>
-  </table>
-</figure>
-
-<p>Speakers can be given <em>evidence cards</em> \(E_1, E_2, \dots\) from local files or from read-only calls to a local MCP server. A citation of a card that was never given is flagged. Agora does not check that a card says what a speaker claims.</p>
-
-<h2 id="s-use">Usage</h2>
-<p>Agora needs Python 3.9 or later and is installed from the repository. The <code>--dry-run</code> flag uses canned offline replies: it shows the phases, the meter and the report without an API key and without cost, but the speeches are placeholder text.</p>
-<pre id="cmd-install">git clone https://github.com/bernhardbrugger/agora.git
+    <section id="install">
+      <h2 class="section"><span class="no">6</span>Running it</h2>
+      <p>Agora needs Python 3.9 or later and installs from the repository. With <code>--dry-run</code> it uses canned offline replies: the phases, the meter and the report appear without an API key and without cost, but the speeches are placeholder text.</p>
+      <pre class="verbatim" id="command">git clone https://github.com/bernhardbrugger/agora.git
 cd agora
 pip install -e .
 agora run --dry-run --topic "Should cities ban cars from their centres?" --rounds 3</pre>
-<button class="copy" type="button" data-copy="cmd-install">Copy the command</button>
-<p>A real debate needs a key for one provider (Anthropic, OpenAI, Gemini or xAI) in the environment, for example <code>agora run --topic "…" --preset neutral --dynamic</code>. Sixteen persona presets and four formats ship with the package. <code>agora replay</code> turns a transcript into one self-contained HTML page, and <code>agora mcp</code> serves the tool to MCP clients such as Claude Desktop.</p>
+      <p class="controls"><button type="button" id="copy">Copy the commands</button></p>
+      <p>A real debate needs a key for one provider (Anthropic, OpenAI, Gemini or xAI) in the environment. Sixteen persona presets and four formats ship with the package. <code>agora replay</code> turns a transcript into a self-contained HTML page, and <code>agora mcp</code> serves the tool to MCP clients.</p>
+      <pre class="verbatim">agora run --topic "Should we colonize Mars?" --preset neutral --dynamic
+agora run --format redteam --topic "Should we keep all nightly backups in one cloud region?"</pre>
+      <div class="remark">
+        <p><span class="env">Remark.</span> Every speaker is the same underlying model playing a role, so a debate can converge for that reason and not because an argument won. Output is generated text for thinking things through. It is not investment, legal or medical advice.</p>
+      </div>
+      <p class="noindent">The source and the manual are at <a href="https://github.com/bernhardbrugger/agora">github.com/bernhardbrugger/agora</a>.</p>
+    </section>
 
-<h2 id="s-limits">Limitations</h2>
-<p>Equations (2)&ndash;(7) read words, not meaning. Equation (2) misreads negations and idioms, as the “for now” line in Figure 2 shows. Equation (3) rewards shared vocabulary, so speakers who use the same terms while disagreeing score higher than they should. Every speaker is the same underlying model playing a role, so a debate can converge because of that, not because an argument won. Cited sources and evidence cards are listed, never verified. The demonstration debate in Figure 3 is fictional text written for this page and scored by a JavaScript port. Its values were checked against agora's Python functions on the same text, not on real model output. Outputs are generated text for thinking things through and are not investment, legal or medical advice.</p>
-</main>
-
-<footer>Set in Latin Modern; mathematics rendered with KaTeX. MIT License · <a href="https://github.com/bernhardbrugger/agora">bernhardbrugger/agora</a></footer>
-
-<script>
-// CORE-BEGIN: ports of agora/debate.py (determine_phase, position_polarity, calculate_consensus)
-const AGORA = (() => {
-  "use strict";
-  const STOP = new Set(["this","that","with","from","have","been","will","would","could","should","also","about","into",
-    "than","them","then","their","there","these","those","what","when","where","which","while","more","some","such",
-    "each","make","like","just","over","very","much","many","most","other","being","does","oder","aber","auch","noch",
-    "schon","kann","eine","einen","einem","nicht","sich","sind","wird","dass","dies","diese","position","round","argue",
-    "argument","think","believe","point","agree","disagree","must","need","want","said"]);
-  const FOR = ["support","favor","favour","agree","endorse","beneficial","for","yes","should"];
-  const AGAINST = ["oppose","against","reject","harmful","disagree","no","should not","bad"];
-  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  // Python's \b is Unicode-aware; these look-arounds reproduce it.
-  const whole = w => new RegExp("(?<![\\p{L}\\p{N}_])" + esc(w) + "(?![\\p{L}\\p{N}_])", "u");
-
-  function phase(r, n) {
-    if (r === 1) return "opening";
-    if (r === n) return "closing";
-    if (n >= 4 && r === n - 1) return "cross_examination";
-    return "rebuttal";
-  }
-  function positionLine(text) {
-    const m = /POSITION:\s*(.+?)(?:\n|$)/i.exec(text);
-    return m ? m[1] : null;
-  }
-  function polarity(text, detail) {
-    const line = positionLine(text);
-    if (line === null) return detail ? { pi: 0, f: [], a: [] } : 0;
-    let pos = line.toLowerCase();
-    const a = AGAINST.filter(w => whole(w).test(pos));
-    pos = pos.replace(/(?<![\p{L}\p{N}_])should not(?![\p{L}\p{N}_])/gu, " ");
-    const f = FOR.filter(w => whole(w).test(pos));
-    const pi = Math.max(-1, Math.min(1, f.length - a.length));
-    return detail ? { pi, f, a } : pi;
-  }
-  function keywords(text) {
-    const words = text.toLowerCase().match(/(?<![\p{L}\p{N}_])[a-zäöüß]{4,}(?![\p{L}\p{N}_])/gu) || [];
-    return new Set(words.filter(w => !STOP.has(w)));
-  }
-  function consensus(texts) {
-    if (texts.length < 2) return { J: 1, P: null, C: 1 };
-    const ks = texts.map(keywords), sims = [];
-    for (let i = 0; i < ks.length; i++) for (let j = i + 1; j < ks.length; j++) {
-      const a = ks[i], b = ks[j];
-      if (!a.size && !b.size) sims.push(0.5);
-      else if (!a.size || !b.size) sims.push(0);
-      else { let inter = 0; a.forEach(w => { if (b.has(w)) inter++; }); sims.push(inter / (a.size + b.size - inter)); }
-    }
-    const J = sims.reduce((s, x) => s + x, 0) / sims.length;
-    const pis = texts.map(t => polarity(t));
-    if (pis.some(p => p !== 0)) {
-      const avg = pis.reduce((s, x) => s + x, 0) / pis.length;
-      const v = pis.reduce((s, x) => s + (x - avg) ** 2, 0) / pis.length;
-      const P = Math.max(0, 1 - v);
-      return { J, P, C: 0.6 * J + 0.4 * P };
-    }
-    return { J, P: null, C: J };
-  }
-  return { phase, polarity, positionLine, keywords, consensus };
-})();
-// CORE-END
-
-const DEMO = {
-  agents: ["The Analyst", "The Pragmatist", "The Devil's Advocate"],
-  // turns[k] = the three speakers' turns for the k-th non-closing round; closing = the closing round's turns
-  turns: [
-    ["Sunday opening gives students and shift workers quiet study space when every other public room is closed. POSITION: I support Sunday opening.",
-     "Staff costs rise on weekends and the budget is fixed, so another service would shrink. POSITION: I oppose Sunday opening for now.",
-     "Nobody has measured demand; volunteers could run a trial without new staff costs. POSITION: Neutral until a trial shows demand."],
-    ["A volunteer trial answers the budget worry: open four Sundays, count visitors, keep staff costs flat. POSITION: I support a Sunday trial.",
-     "A volunteer trial with flat staff costs removes my budget worry, if visitors are counted honestly. POSITION: I support a short Sunday trial.",
-     "Counting visitors during a volunteer trial is fair, but four Sundays is too short to show demand. POSITION: I support a longer Sunday trial."],
-    ["Run the volunteer Sunday trial for eight weeks, count visitors, keep staff costs flat, then decide. POSITION: I support an eight-week Sunday trial.",
-     "Run the volunteer Sunday trial for eight weeks, count visitors and keep staff costs flat. POSITION: I support an eight-week Sunday trial.",
-     "An eight-week volunteer Sunday trial that counts visitors and keeps staff costs flat is enough. POSITION: I support the eight-week Sunday trial."],
-    ["Pragmatist, what visitor count would make you accept permanent Sunday opening? POSITION: I support Sunday opening.",
-     "Analyst, who pays when volunteers leave after the trial and staff must cover Sundays? POSITION: I oppose permanent opening without new funding.",
-     "Both of you assume demand is stable; what if exam season inflates the count? POSITION: Neutral on permanent opening."]
-  ],
-  closing: [
-    "We agree on an eight-week volunteer trial that counts visitors and keeps staff costs flat. POSITION: I support the trial.",
-    "We agree on an eight-week volunteer trial that counts visitors and keeps staff costs flat. POSITION: I support the trial, not permanent opening.",
-    "We agree on an eight-week volunteer trial that counts visitors outside exam season. POSITION: I support the trial."
-  ]
-};
-
-// Algorithm 1 on the demo turns; returns the played rounds.
-function runDemo(dynamic, theta) {
-  let n = 5, r = 0;
-  const played = [];
-  while (r < n) {
-    r += 1;
-    const ph = AGORA.phase(r, n);
-    const texts = ph === "closing" ? DEMO.closing : DEMO.turns[r - 1];
-    const s = AGORA.consensus(texts);
-    const pis = texts.map(t => AGORA.polarity(t));
-    let stop = false;
-    if (dynamic && r >= 2 && s.C >= theta && r < n && ph !== "closing") { n = r + 1; stop = true; }
-    played.push({ r, ph, texts, pis, ...s, stop, n });
-  }
-  return played;
-}
-
-const PHASE_COLOR = { opening: "#1f4e79", rebuttal: "#7a5c00", cross_examination: "#2e6b3a", closing: "#8b0000" };
-const PHASE_SHORT = { opening: "opening", rebuttal: "rebuttal", cross_examination: "cross-ex.", closing: "closing" };
-
-// Figure 1: phase strip
-(() => {
-  const strip = document.getElementById("ph-strip"), slider = document.getElementById("ph-n"), out = document.getElementById("ph-n-out");
-  if (!strip) return;
-  function render() {
-    const n = +slider.value;
-    out.textContent = n;
-    strip.innerHTML = "";
-    for (let r = 1; r <= n; r++) {
-      const ph = AGORA.phase(r, n), d = document.createElement("div");
-      d.style.background = PHASE_COLOR[ph];
-      d.innerHTML = "<b>" + r + "</b>" + PHASE_SHORT[ph];
-      d.title = "round " + r + ": " + ph.replace("_", "-");
-      strip.appendChild(d);
-    }
-  }
-  slider.addEventListener("input", render);
-  render();
-})();
-
-// Figure 2: polarity of a typed POSITION line
-(() => {
-  const input = document.getElementById("pos-in"), hits = document.getElementById("pos-hits");
-  if (!input) return;
-  const fmt = ws => ws.length ? ws.map(w => "<code>" + w + "</code>").join(" ") : "none";
-  function render() {
-    const d = AGORA.polarity("POSITION: " + input.value, true);
-    const st = d.pi > 0 ? "for" : d.pi < 0 ? "against" : "neutral";
-    hits.innerHTML = "for-words: " + fmt(d.f) + " &nbsp;·&nbsp; against-words: " + fmt(d.a) +
-      " &nbsp;·&nbsp; <i>π</i> = " + (d.pi > 0 ? "+" : "") + d.pi + " &nbsp;·&nbsp; stance: <b>" + st + "</b>";
-  }
-  input.addEventListener("input", render);
-  document.querySelectorAll("#pos-chips button").forEach(b => b.addEventListener("click", () => { input.value = b.textContent; render(); }));
-  render();
-})();
-
-// Figure 3: the demo debate, revealed round by round
-(() => {
-  "use strict";
-  const canvas = document.getElementById("c1");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const $ = id => document.getElementById(id);
-  const out = { r: $("c1-r"), n: $("c1-n"), j: $("c1-j"), p: $("c1-p"), c: $("c1-c"), t: $("c1-t") };
-  const toggle = $("c1-toggle"), dyn = $("c1-dyn"), slider = $("c1-theta"), turnsEl = $("c1-turns");
-  const STEP_MS = 1500, HOLD_MS = 3500;
-  let played, shown, last = 0, wait = 0, userPaused = reduce, visible = true, raf = null;
-  const running = () => !userPaused && visible;
-
-  function init() {
-    played = runDemo(dyn.checked, +slider.value);
-    shown = 0; wait = 400;
-  }
-
-  const L = 58, R = 700, T = 22, B = 250;
-  const xAt = r => L + (r - 0.5) * (R - L) / 5;
-  const yAt = v => B - v * (B - T);
-  // k scales text and marks up on narrow screens, where the 720 px canvas is shrunk.
-  let k = 1;
-  const f = (px, style) => (style ? style + " " : "") + Math.round(px * k) + "px LM, Georgia, serif";
-  function layout() {
-    const w = canvas.clientWidth || 720;
-    const nk = Math.max(1, Math.min(1.7, 720 / w));
-    if (Math.abs(nk - k) > 0.02 || !canvas.dataset.sized) {
-      k = nk; canvas.height = Math.round(B + 92 * k); canvas.dataset.sized = "1";
-    }
-  }
-
-  function draw() {
-    const theta = +slider.value;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.font = f(14); ctx.textBaseline = "middle";
-    // axes and grid
-    ctx.strokeStyle = "#e3e3e3"; ctx.lineWidth = 1; ctx.fillStyle = "#555"; ctx.textAlign = "right";
-    for (let v = 0; v <= 1.0001; v += 0.25) {
-      ctx.beginPath(); ctx.moveTo(L, yAt(v)); ctx.lineTo(R, yAt(v)); ctx.stroke();
-      ctx.fillText(v.toFixed(2), L - 8, yAt(v));
-    }
-    ctx.save(); ctx.translate(10, (T + B) / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center";
-    ctx.font = f(15, "italic"); ctx.fillText("C", 0, 0); ctx.restore();
-    // threshold
-    ctx.strokeStyle = dyn.checked ? "#7a5c00" : "#c9c9c9"; ctx.setLineDash([6, 5]); ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(L, yAt(theta)); ctx.lineTo(R, yAt(theta)); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = dyn.checked ? "#7a5c00" : "#aaa"; ctx.textAlign = "left";
-    ctx.textAlign = "right";
-    ctx.font = f(13);
-    ctx.fillText("θ = " + theta.toFixed(2), R, yAt(theta) - 11 * k);
-    // round labels: shown rounds keep their phase; later rounds show the current plan for N
-    const planned = shown ? played[shown - 1].n : 5;
-    ctx.textAlign = "center";
-    for (let r = 1; r <= 5; r++) {
-      const p = played[r - 1], isShown = r <= shown;
-      const ph = isShown ? p.ph : AGORA.phase(r, planned);
-      const beyond = r > planned;
-      ctx.fillStyle = beyond ? "#ccc" : isShown ? PHASE_COLOR[ph] : "#999";
-      ctx.font = f(13, isShown ? "bold" : "");
-      ctx.fillText(k > 1.3 ? "r = " + r : "round " + r, xAt(r), B + 20 * k);
-      ctx.font = f(12);
-      ctx.fillText(beyond ? "skipped" : PHASE_SHORT[ph], xAt(r), B + 38 * k);
-      if (isShown) {
-        p.pis.forEach((pi, i) => {
-          ctx.fillStyle = pi > 0 ? "#1f4e79" : pi < 0 ? "#8b0000" : "#999";
-          ctx.beginPath(); ctx.arc(xAt(r) + (i - 1) * 16 * k, B + 64 * k, 5.5 * k, 0, 2 * Math.PI); ctx.fill();
-        });
-      }
-    }
-    // consensus line
-    const pts = played.slice(0, shown);
-    ctx.strokeStyle = "#111"; ctx.lineWidth = 1.6; ctx.beginPath();
-    pts.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, xAt(p.r), yAt(p.C)));
-    ctx.stroke();
-    pts.forEach(p => {
-      ctx.fillStyle = p.stop ? "#7a5c00" : "#111";
-      ctx.beginPath(); ctx.arc(xAt(p.r), yAt(p.C), (p.stop ? 6 : 4.5) * k, 0, 2 * Math.PI); ctx.fill();
-      ctx.fillStyle = "#111"; ctx.font = f(13); ctx.textAlign = "center";
-      ctx.fillText(p.C.toFixed(2), xAt(p.r), yAt(p.C) - 15 * k);
-      if (p.stop) { ctx.fillStyle = "#7a5c00"; ctx.font = f(12, "italic");
-        ctx.fillText("Eq. (6): N ← " + p.n, xAt(p.r), Math.max(10 * k, yAt(p.C) - 33 * k)); }
-    });
-    // readouts and turns
-    const cur = pts[pts.length - 1];
-    out.r.textContent = cur ? cur.r : 0;
-    out.n.textContent = planned;
-    out.j.textContent = cur ? cur.J.toFixed(2) : "–";
-    out.p.textContent = cur ? (cur.P === null ? "n/a" : cur.P.toFixed(2)) : "–";
-    out.c.textContent = cur ? cur.C.toFixed(2) : "–";
-    out.t.textContent = theta.toFixed(2);
-    turnsEl.innerHTML = "";
-    if (cur) cur.texts.forEach((t, i) => {
-      const row = document.createElement("div"), pi = cur.pis[i];
-      const who = document.createElement("span"); who.className = "who"; who.textContent = DEMO.agents[i];
-      const line = document.createElement("span"); line.textContent = "POSITION: " + AGORA.positionLine(t);
-      const val = document.createElement("span"); val.className = "pi"; val.textContent = "π=" + (pi > 0 ? "+" : "") + pi;
-      val.style.color = pi > 0 ? "#1f4e79" : pi < 0 ? "#8b0000" : "#777";
-      row.append(who, line, val); turnsEl.appendChild(row);
-    });
-  }
-
-  function advance(dt) {
-    wait -= dt;
-    if (wait > 0) return;
-    if (shown < played.length) { shown += 1; wait = shown === played.length ? HOLD_MS : STEP_MS; draw(); }
-    else { shown = 0; wait = 600; draw(); }
-  }
-
-  function loop(ts) {
-    raf = null;
-    if (!running()) { last = 0; return; }
-    const dt = last ? Math.min(ts - last, 100) : 0; last = ts;
-    advance(dt);
-    raf = requestAnimationFrame(loop);
-  }
-  function kick() { if (running() && !raf) raf = requestAnimationFrame(loop); }
-  function restart() { init(); if (userPaused) shown = played.length; draw(); }
-
-  toggle.addEventListener("click", () => { userPaused = !userPaused; toggle.textContent = userPaused ? "Play" : "Pause"; kick(); });
-  $("c1-reset").addEventListener("click", restart);
-  dyn.addEventListener("change", restart);
-  slider.addEventListener("input", restart);
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; kick(); }).observe(canvas);
-
-  init();
-  if (reduce) { shown = played.length; toggle.textContent = "Play"; }
-  layout(); draw();
-  window.addEventListener("resize", () => { layout(); draw(); });
-  if (document.fonts) document.fonts.ready.then(draw);
-  kick();
-})();
-
-document.querySelectorAll("button.copy").forEach(b => b.addEventListener("click", async () => {
-  const text = document.getElementById(b.dataset.copy).textContent.trim();
-  try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Select and copy manually"; }
-  setTimeout(() => (b.textContent = "Copy the command"), 1600);
-}));
-</script>
+    <footer>
+      <p>Figures 1&ndash;3 run JavaScript ports of <span class="math">determine_phase</span>, <span class="math">position_polarity</span> and <span class="math">calculate_consensus</span> from <span class="math">agora/debate.py</span>, checked against them on the demonstration text and on 400 random inputs. Displayed mathematics is set with KaTeX, under the MIT license in <span class="math">vendor/katex/LICENSE</span>. Latin Modern is used under the GUST Font License, in <span class="math">fonts/GUST-FONT-LICENSE.txt</span>.</p>
+    </footer>
+  </article>
+  <script src="vendor/katex/katex.min.js"></script>
+  <script src="site.js"></script>
 </body>
 </html>
