@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agora</title>
+  <meta name="description" content="A computational note on Agora, a CLI for structured multi-agent AI debates: fixed phases, a POSITION line per turn, a word-level consensus score and a rule that can end the debate early.">
+  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='white' width='32' height='32'/%3E%3Cpath d='M16 5 L27 26 H22 L16 13 L10 26 H5 Z' fill='black'/%3E%3C/svg%3E">
+</head>
+<body>
+  <article class="paper">
+    <header class="running">
+      <span>Agora</span>
+      <span>a computational note</span>
+    </header>
+
+    <header class="titleblock">
+      <h1>Agora</h1>
+      <p class="subtitle">Fixed phases, one position line per turn, and a consensus score that can end the debate</p>
+      <p class="meta">Public note. The demonstration debate is fictional text written for this page.</p>
+    </header>
+
+    <section class="abstract" id="abstract">
+      <h2>Abstract</h2>
+      <p>Agora is a command-line tool in which several language-model agents debate a topic. The rounds follow fixed phases: opening, rebuttal, cross-examination, closing. Every turn ends with a one-sentence <code>POSITION:</code> line. From those lines and the words of each round, Agora computes a consensus score without calling a model, and with one flag it ends the debate early once the score passes a threshold. This note writes the phase map, the polarity of a position line, the score, the stopping rule and the repeat test of the scorecard as equations, and the three figures run the same functions in the page. The score measures shared words and stated stances. It does not measure whether an argument is right, and the figures do not show model output.</p>
+      <p class="keywords"><span>Keywords.</span> multi-agent debate, moderation, Jaccard similarity, early stopping.</p>
+    </section>
+
+    <p class="contents"><span class="label">Contents.</span>
+      <a href="#phases">1 Phases</a>
+      <a href="#positions">2 Positions</a>
+      <a href="#consensus">3 Consensus</a>
+      <a href="#stop">4 Early stop</a>
+      <a href="#scorecard">5 Scorecard</a>
+      <a href="#install">6 Running it</a>
+    </p>
+
+    <section id="phases">
+      <h2 class="section"><span class="no">1</span>Phases</h2>
+      <p>A debate has <i>M</i> speakers and <i>N</i> rounds, five by default. In round <i>r</i> every speaker gives one turn, always in the same order. The phase of the round decides what a turn must do: state a thesis, quote and counter a named argument, put questions to a named opponent, or close with a final position, the strongest opposing point and one area of common ground.</p>
+      <div class="equation">
+        <div class="body" id="tex-1"></div>
+        <div class="eqno">(1)</div>
+      </div>
+      <p class="noindent">The cases of (1) are read from the top, so a one-round debate is a single opening, and a debate with fewer than four rounds has no cross-examination. A <i>format</i> (committee, court, red team, parliament) replaces (1) with its own list of four phases.</p>
+      <figure>
+        <svg id="phase-svg" class="phases" viewBox="0 0 660 96" role="img" aria-label="Phase of every round for the chosen number of rounds"></svg>
+        <ul class="legend">
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" fill="#000"></rect></svg> opening</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" fill="#fff" stroke="#000"></rect></svg> rebuttal</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><defs><pattern id="hatch-key" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#000" stroke-width="1.2"></line></pattern></defs><rect x="1" y="1" width="14" height="14" fill="url(#hatch-key)" stroke="#000"></rect></svg> cross-examination</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="1" width="14" height="14" fill="#9a9a9a"></rect></svg> closing</li>
+        </ul>
+        <p class="controls"><label style="margin-left:0"><i>N</i> <input id="phase-n" type="range" min="1" max="12" step="1" value="5" aria-label="number of rounds N"> <output id="phase-n-out">5</output></label></p>
+        <figcaption><span class="label">Figure 1:</span> Equation (1) for the chosen <i>N</i>. Cross-examination appears at <i>N</i> = 4, and every round beyond that adds one rebuttal.</figcaption>
+      </figure>
+      <p>Before each round from the second on, a moderator (one more model call) reads the transcript and may add a challenge: when the speakers argue past each other, repeat themselves, or leave out a dimension of the topic. A bare <code>NONE</code> reply means no challenge. After the last round the moderator writes the synthesis. Algorithm 1 is the whole run.</p>
+      <div class="algorithm">
+        <div class="alghead"><span>Algorithm 1</span> One debate</div>
+        <ol>
+          <li>Set <i>r</i> = 0. While <i>r</i> &lt; <i>N</i>, increase <i>r</i> and take the phase from (1).</li>
+          <li>From <i>r</i> = 2 on, let the moderator add a challenge or reply <code>NONE</code>.</li>
+          <li>Let each speaker answer in turn. The answer ends with <code>POSITION:</code> and a <code>CRUX:</code> line, and from round 2 on also a <code>STEELMAN:</code> line.</li>
+          <li>Compute <i>C<sub>r</sub></i> by (2)&ndash;(5). If (6) holds, set <i>N</i> = <i>r</i> + 1.</li>
+          <li>After the last round, let the moderator write the synthesis, then build the scorecard of Section 5 from the transcript.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="positions">
+      <h2 class="section"><span class="no">2</span>Positions</h2>
+      <p>Let <i>s<sub>i</sub></i> be the text after <code>POSITION:</code> in the turn of speaker <i>i</i>, in lower case, and let <i>s′<sub>i</sub></i> be the same text with every “should not” removed. Two fixed word lists decide its sign.</p>
+      <dl>
+        <dt>For-words <i>F</i>.</dt>
+        <dd>support, favor, favour, agree, endorse, beneficial, for, yes, should.</dd>
+        <dt>Against-words <i>A</i>.</dt>
+        <dd>oppose, against, reject, harmful, disagree, no, should not, bad.</dd>
+      </dl>
+      <p class="noindent">With <i>W</i>(<i>s</i>) the entries of <i>F</i> &cup; <i>A</i> that occur in <i>s</i> as whole words, the polarity of the line is</p>
+      <div class="equation">
+        <div class="body" id="tex-2"></div>
+        <div class="eqno">(2)</div>
+      </div>
+      <p class="noindent">Equation (2) counts distinct for-words, subtracts distinct against-words and caps the result at &plusmn;1. Removing “should not” first keeps it from also counting as “should”. A turn without the line has <i>&pi;<sub>i</sub></i> = 0. The scorecard calls <i>&pi;<sub>i</sub></i> &gt; 0 <i>for</i>, <i>&pi;<sub>i</sub></i> &lt; 0 <i>against</i> and <i>&pi;<sub>i</sub></i> = 0 <i>neutral</i>.</p>
+      <figure>
+        <p class="fieldlabel"><label for="pos-in"><code>POSITION:</code></label></p>
+        <input id="pos-in" class="field" type="text" value="I oppose Sunday opening for now." autocomplete="off" spellcheck="false">
+        <p class="chips" id="pos-chips">
+          <button type="button">I oppose Sunday opening for now.</button>
+          <button type="button">Cities should not ban cars.</button>
+          <button type="button">Economic growth comes before everything.</button>
+          <button type="button">I support it, but it is no panacea.</button>
+          <button type="button">Neutral until a trial shows demand.</button>
+        </p>
+        <p class="protocol" id="pos-out" aria-live="polite"></p>
+        <figcaption><span class="label">Figure 2:</span> Equation (2) on a typed line. The first example is from the debate in Figure 3. It opposes, yet “for now” adds a for-word, so <i>&pi;</i> = 0. In the third, “economic” and “before” match neither “no” nor “for”, because only whole words count.</figcaption>
+      </figure>
+    </section>
+
+    <section id="consensus">
+      <h2 class="section"><span class="no">3</span>Consensus</h2>
+      <p>For round <i>r</i>, let <i>K<sub>i</sub></i> be the keyword set of speaker <i>i</i>’s whole turn: its distinct words of four or more letters, lower case, minus a fixed list of about seventy English and German filler words. Their mean pairwise Jaccard similarity is</p>
+      <div class="equation">
+        <div class="body" id="tex-3"></div>
+        <div class="eqno">(3)</div>
+      </div>
+      <p class="noindent">where a pair of two empty sets counts 0.5 and a pair with one empty set counts 0. The agreement of stances is one minus the population variance of the polarities, with <i>&pi;&#772;</i> their mean:</p>
+      <div class="equation">
+        <div class="body" id="tex-4"></div>
+        <div class="eqno">(4)</div>
+      </div>
+      <p class="noindent">The score combines the two, and falls back to word overlap alone when nobody states a polar position:</p>
+      <div class="equation">
+        <div class="body" id="tex-5"></div>
+        <div class="eqno">(5)</div>
+      </div>
+      <p class="noindent">A single speaker gives <i>C<sub>r</sub></i> = 1. The terminal prints <i>C<sub>r</sub></i> after each round as a meter with a trend arrow.</p>
+    </section>
+
+    <section id="stop">
+      <h2 class="section"><span class="no">4</span>Early stop</h2>
+      <p>With <code>--dynamic</code>, a debate that has converged skips its remaining rebuttals and goes straight to closing. With threshold <i>&theta;</i>, 0.75 unless <code>--convergence</code> says otherwise, after round <i>r</i>:</p>
+      <div class="equation">
+        <div class="body" id="tex-6"></div>
+        <div class="eqno">(6)</div>
+      </div>
+      <p class="noindent">Rule (6) never fires after the opening, and it always leaves exactly one closing round. Rounds already played keep their phase. Figure 3 runs Algorithm 1 on a short fictional debate about whether a town library should open on Sundays, with (2)&ndash;(6) computed in the page.</p>
+      <figure>
+        <svg id="chart" class="chart" viewBox="0 0 660 372" role="img" aria-label="Consensus score per round of the demonstration debate, with each speaker's stance and the threshold"></svg>
+        <ul class="legend">
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.6" fill="#000"></circle></svg> for</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.4" y="3.4" width="9.2" height="9.2" fill="#000"></rect></svg> against</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.2" fill="#fff" stroke="#000" stroke-width="1.1"></circle></svg> neutral</li>
+          <li><svg class="key" viewBox="0 0 16 16" aria-hidden="true"><line x1="0" y1="8" x2="16" y2="8" stroke="#000" stroke-width="1.1" stroke-dasharray="3 2.5"></line></svg> threshold <i>&theta;</i></li>
+        </ul>
+        <div class="bars">
+          <div><span><i>J</i></span><span class="track"><span class="fill" id="fill-j"></span></span><span class="val" id="num-j">&ndash;</span></div>
+          <div><span><i>P</i></span><span class="track"><span class="fill" id="fill-p"></span></span><span class="val" id="num-p">&ndash;</span></div>
+          <div><span><i>C</i></span><span class="track"><span class="floor" id="theta-tick"></span><span class="fill" id="fill-c"></span></span><span class="val" id="num-c">&ndash;</span></div>
+        </div>
+        <p class="protocol" id="protocol" aria-live="polite"></p>
+        <table class="turns">
+          <thead><tr><th>Speaker</th><th>Position line</th><th><i>&pi;</i></th></tr></thead>
+          <tbody id="turns"></tbody>
+        </table>
+        <p class="controls">
+          <button type="button" id="pause">Pause</button><button type="button" id="reset">Reset</button>
+          <label><input id="dyn" type="checkbox" checked> <code>--dynamic</code></label>
+          <label><i>&theta;</i> <input id="theta" type="range" min="0.40" max="0.95" step="0.01" value="0.75" aria-label="threshold theta"> <output id="theta-out">0.75</output></label>
+        </p>
+        <figcaption><span class="label">Figure 3:</span> The demonstration debate, round by round. The marks under each round are the three speakers’ stances from (2), and the bars are (3)&ndash;(5) for the round just played, with the tick on <i>C</i> at <i>&theta;</i>. At the default <i>&theta;</i> = 0.75 the third round crosses the dashed line, and (6) makes the fourth round the closing one. Above 0.83, or without <code>--dynamic</code>, all five rounds run, and in the cross-examination the stances split again. The texts were written for this page. On them, the page gives the same values as <code>agora/debate.py</code>.</figcaption>
+      </figure>
+    </section>
+
+    <section id="scorecard">
+      <h2 class="section"><span class="no">5</span>Scorecard</h2>
+      <p>Every report ends with a scorecard computed from the JSON transcript, again without a model. It scores the debate, not the truth of the topic. For speaker <i>i</i>, let <i>&sigma;</i> be the word set of a sentence with at least eight words outside the <code>POSITION:</code>, <code>STEELMAN:</code> and <code>CRUX:</code> lines, and let <i>&Sigma;<sub>i</sub></i> hold the word sets of that speaker’s earlier sentences. The sentence counts as a repeat when</p>
+      <div class="equation">
+        <div class="body" id="tex-7"></div>
+        <div class="eqno">(7)</div>
+      </div>
+      <p class="noindent">so a restated argument is caught only when its words stay the same, and a paraphrase passes. Table 1 gives the other columns.</p>
+      <table class="cols">
+        <caption><span class="label">Table 1:</span> Columns of the scorecard. Each is a word pattern on the transcript. None checks meaning or facts.</caption>
+        <thead><tr><th>Column</th><th>Rule</th></tr></thead>
+        <tbody>
+          <tr><td>Stance by round</td><td>Sign of (2). A dash when the turn has no <code>POSITION:</code> line.</td></tr>
+          <tr><td>Shifts, Moved</td><td>Changes between stated stances. Moved when the first and last stated stance differ.</td></tr>
+          <tr><td>Repeats</td><td>Sentences that satisfy (7).</td></tr>
+          <tr><td>Sources</td><td>Distinct inline <code>[source: …]</code> citations. Listed, never opened.</td></tr>
+          <tr><td>Unsupported</td><td>Sentences with a figure (per cent, million, billion, a multiple) or a study cue, and no citation.</td></tr>
+          <tr><td>Steelman</td><td>Turns from round 2 on that state the other side’s best argument in a <code>STEELMAN:</code> line.</td></tr>
+          <tr><td>Crux</td><td>Turns that name, in a <code>CRUX:</code> line, the question that would change the speaker’s position.</td></tr>
+        </tbody>
+      </table>
+      <div class="remark">
+        <p><span class="env">Remark.</span> Speakers can be given evidence cards <i>E</i><sub>1</sub>, <i>E</i><sub>2</sub>, … from local files or from read-only calls to a local MCP server. A citation of a card that was never given is flagged. Whether a card says what a speaker claims is not checked.</p>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2 class="section"><span class="no">6</span>Running it</h2>
+      <p>Agora needs Python 3.9 or later and installs from the repository. With <code>--dry-run</code> it uses canned offline replies: the phases, the meter and the report appear without an API key and without cost, but the speeches are placeholder text.</p>
+      <pre class="verbatim" id="command">git clone https://github.com/bernhardbrugger/agora.git
+cd agora
+pip install -e .
+agora run --dry-run --topic "Should cities ban cars from their centres?" --rounds 3</pre>
+      <p class="controls"><button type="button" id="copy">Copy the commands</button></p>
+      <p>A real debate needs a key for one provider (Anthropic, OpenAI, Gemini or xAI) in the environment. Sixteen persona presets and four formats ship with the package. <code>agora replay</code> turns a transcript into a self-contained HTML page, and <code>agora mcp</code> serves the tool to MCP clients.</p>
+      <pre class="verbatim">agora run --topic "Should we colonize Mars?" --preset neutral --dynamic
+agora run --format redteam --topic "Should we keep all nightly backups in one cloud region?"</pre>
+      <div class="remark">
+        <p><span class="env">Remark.</span> Every speaker is the same underlying model playing a role, so a debate can converge for that reason and not because an argument won. Output is generated text for thinking things through. It is not investment, legal or medical advice.</p>
+      </div>
+      <p class="noindent">The source and the manual are at <a href="https://github.com/bernhardbrugger/agora">github.com/bernhardbrugger/agora</a>.</p>
+    </section>
+
+    <footer>
+      <p>Figures 1&ndash;3 run JavaScript ports of <span class="math">determine_phase</span>, <span class="math">position_polarity</span> and <span class="math">calculate_consensus</span> from <span class="math">agora/debate.py</span>, checked against them on the demonstration text and on 400 random inputs. Displayed mathematics is set with KaTeX, under the MIT license in <span class="math">vendor/katex/LICENSE</span>. Latin Modern is used under the GUST Font License, in <span class="math">fonts/GUST-FONT-LICENSE.txt</span>.</p>
+    </footer>
+  </article>
+  <script src="vendor/katex/katex.min.js"></script>
+  <script src="site.js"></script>
+</body>
+</html>

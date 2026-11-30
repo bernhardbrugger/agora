@@ -10,6 +10,8 @@
 
 **Agora** is a CLI tool that orchestrates high-quality multi-agent AI debates on any topic. Agents don't just take turns talking — they open, rebut, cross-examine, and close. An active moderator intervenes when the debate stalls. A synthesis analyst resolves the outcome with specific recommendations and unresolved cruxes.
 
+📐 **[How it works, as a computational note with live figures](https://bernhardbrugger.github.io/agora/)**
+
 [Features](#features) · [Installation](#installation) · [Quick Start](#-quick-start) · [How It Works](#how-it-works) · [Presets](#-presets) · [Advanced Usage](#advanced-usage) · [Troubleshooting](#-troubleshooting)
 
 </div>

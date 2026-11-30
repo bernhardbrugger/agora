@@ -7,6 +7,11 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Added
+- Project page in `docs/` (served by GitHub Pages): a computational note that states the phase map, the polarity
+  of a `POSITION:` line, the consensus score, the `--dynamic` stop rule and the scorecard's repeat test as
+  equations, with three interactive figures that run JavaScript ports of these functions on a short fictional
+  debate. The ports give the same values as `agora/debate.py` (checked on the demo text and 400 random inputs).
+  Latin Modern (GUST Font License) and KaTeX (MIT) are vendored, so the page loads nothing from other hosts.
 - `agora run --format parliament`: an educational parliamentary reading (sponsor, opposition spokesperson,
   cross-bench member, committee rapporteur) of a bill. Speakers mark proposed changes as `AMENDMENT:`; the
   speaker's record lists every amendment, a simulated vote with each speaker's final position and a minority
