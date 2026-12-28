@@ -7,6 +7,9 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Added
+- `agora compare FOLDER FOLDER` also tests the final consensus score of the two series (exact Mann-Whitney rank test,
+  equal scores allowed) and says in which series it is higher. It shares one correction with the stance tests, so a
+  speaker's result now needs slightly stronger evidence than before. Runs without a score are left out and named.
 - `agora run --ask-sources` (off by default): from round 2 on, the moderator quotes the unsupported claims of the last
   round, up to three per speaker, and asks for a source or a withdrawal. The scorecard lists every request with what
   came back: sourced, withdrawn or left open. It costs no extra model call. The transcript records the switch and the

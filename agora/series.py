@@ -1,10 +1,10 @@
-"""Series comparison: two folders of repeated debates, with an exact test per speaker.
+"""Series comparison: two folders of repeated debates, with exact tests.
 
 One pair of debates cannot separate a real difference from chance. Two series can, when they are
-long enough: for each speaker the closing stances of both series go into Fisher's exact test, and
-the p-values are corrected for the number of speakers (Holm). Everything is computed from the JSON
-transcripts, no model involved. Like the replay page the result loads nothing from outside and
-escapes every string from the transcripts.
+long enough: for each speaker the closing stances of both series go into Fisher's exact test, the
+final consensus scores into an exact rank test, and all p-values are corrected together for the
+number of tests (Holm). Everything is computed from the JSON transcripts, no model involved. Like
+the replay page the result loads nothing from outside and escapes every string from the transcripts.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from agora.spread import _SPREAD_CSS, NO_POSITION, STANCES, _range, _setup, _spl
 LEVEL = 0.05
 
 DIFFERENT, UNCLEAR, TOO_FEW, ABSENT = "different", "could be chance", "too few runs", "not in both series"
+NO_SCORE = "not tested, a series has no score"
 
 
 def exact_p(a: list[int], b: list[int]) -> float:
@@ -47,21 +48,53 @@ def exact_p(a: list[int], b: list[int]) -> float:
     return as_unlikely(0, sum(a), 1) / comb(sum(columns), sum(a))
 
 
+def _double_ranks(values: list[int]) -> list[int]:
+    """Twice the rank of each value, so that the shared rank of equal values stays a whole number."""
+    ordered = sorted(values)
+    return [2 * ordered.index(v) + ordered.count(v) + 1 for v in values]
+
+
+def rank_p(a: list[int], b: list[int]) -> float:
+    """Exact two-sided rank test (Wilcoxon, Mann-Whitney) for two lists of scores, equal scores allowed.
+
+    The share of all ways to deal the scores out to two series of these sizes in which the rank sum
+    of the first is at least as far from its expected value as here.
+    """
+    ranks, runs = _double_ranks([*a, *b]), len(a) + len(b)
+    # ways[k] counts the choices of k scores by rank sum. One big number holds all counts, the one for
+    # rank sum r in the bits from r * width on; no count reaches 2 ** runs, so they never overlap.
+    width = runs + 1
+    ways = [1] + [0] * len(a)
+    for rank in ranks:
+        for k in range(len(a), 0, -1):
+            ways[k] += ways[k - 1] << (rank * width)
+    expected = len(a) * sum(ranks)  # times the number of runs, to stay with whole numbers
+    observed = abs(runs * sum(ranks[:len(a)]) - expected)
+    counts = ways[len(a)].to_bytes((sum(ranks) + 1) * width // 8 + 1, "little")
+    as_far = 0
+    for rank_sum in range(sum(ranks) + 1):
+        if abs(runs * rank_sum - expected) >= observed:
+            start = rank_sum * width
+            chunk = int.from_bytes(counts[start // 8:(start + width) // 8 + 1], "little")
+            as_far += chunk >> (start % 8) & ((1 << width) - 1)
+    return as_far / comb(runs, len(a))
+
+
 def smallest_p(runs_a: int, runs_b: int) -> float:
-    """The lowest p-value these run numbers can give: no closing stance occurs in both series."""
+    """The lowest p-value these run numbers can give in either test: the series have no result in common."""
     return (2 if runs_a == runs_b else 1) / comb(runs_a + runs_b, runs_a)
 
 
-def runs_needed(speakers: int) -> int:
-    """Runs per series from which one speaker's complete swing passes the test despite the correction."""
+def runs_needed(tests: int) -> int:
+    """Runs per series from which a complete swing in one of ``tests`` tests passes despite the correction."""
     runs = 2
-    while smallest_p(runs, runs) * speakers >= LEVEL:
+    while smallest_p(runs, runs) * tests >= LEVEL:
         runs += 1
     return runs
 
 
 def holm(p_values: list[float]) -> list[float]:
-    """Holm's correction for several tests at once, valid for speakers who influence each other."""
+    """Holm's correction for several tests at once, valid for results that influence each other."""
     adjusted = [0.0] * len(p_values)
     highest = 0.0
     for rank, i in enumerate(sorted(range(len(p_values)), key=p_values.__getitem__)):
@@ -71,47 +104,76 @@ def holm(p_values: list[float]) -> list[float]:
 
 
 def build_series_comparison(a: list[dict], b: list[dict]) -> dict:
-    """The numbers behind the page: both spreads, one tested row per speaker and the setup differences."""
+    """The numbers behind the page: both spreads, a test per speaker and one of the consensus, setup differences."""
     spreads = [build_spread(a), build_spread(b)]
     sides = [{s["name"]: s for s in spread["speakers"]} for spread in spreads]
     speakers = []
     for name in dict.fromkeys([*sides[0], *sides[1]]):
         speakers.append({"name": name, "sides": [side.get(name) for side in sides], "p": None, "result": ABSENT})
-    tested = [s for s in speakers if None not in s["sides"]]
-    raw = [
-        exact_p(*([side["counts"].get(c, 0) for c in (*STANCES, NO_POSITION)] for side in s["sides"]))
-        for s in tested
+    shared = [s for s in speakers if None not in s["sides"]]
+    # the whole percent the page shows, so equal numbers on the page are equal in the test
+    scores = [[score for score in spread["final_each"] if score is not None] for spread in spreads]
+    consensus = {"scores": [len(x) for x in scores], "p": None, "result": NO_SCORE, "higher": None}
+
+    # what is tested, its p-value before the correction, the runs in both series
+    tests = [
+        (
+            s,
+            exact_p(*([side["counts"].get(c, 0) for c in (*STANCES, NO_POSITION)] for side in s["sides"])),
+            [side["runs"] for side in s["sides"]],
+        )
+        for s in shared
     ]
-    for speaker, p in zip(tested, holm(raw)):
-        speaker["p"] = p
+    if all(scores):
+        tests.append((consensus, rank_p(*scores), consensus["scores"]))
+        ranks = _double_ranks([*scores[0], *scores[1]])
+        means = [sum(part) / len(part) for part in (ranks[:len(scores[0])], ranks[len(scores[0]):])]
+        consensus["higher"] = "B" if means[1] > means[0] else "A"
+    for (row, _, runs), p in zip(tests, holm([p for _, p, _ in tests])):
+        row["p"] = p
         if p < LEVEL:
-            speaker["result"] = DIFFERENT
-        elif smallest_p(*(side["runs"] for side in speaker["sides"])) * len(tested) >= LEVEL:
-            speaker["result"] = TOO_FEW
+            row["result"] = DIFFERENT
+        elif smallest_p(*runs) * len(tests) >= LEVEL:
+            row["result"] = TOO_FEW
         else:
-            speaker["result"] = UNCLEAR
+            row["result"] = UNCLEAR
     setups = [_setup(a[0]), _setup(b[0])]
     return {
         "spreads": spreads,
         "speakers": speakers,
-        "tested": len(tested),
+        "consensus": consensus,
+        "tested": len(shared),
+        "tests": len(tests),
         "same_topic": _topic_key(a[0]["topic"]) == _topic_key(b[0]["topic"]),
         "between": [key for key in setups[0] if setups[0][key] != setups[1][key]],
     }
 
 
 def headline(c: dict) -> str:
-    """One or two sentences with the result; contains no text from the transcripts."""
+    """Two or three sentences with the result; contains no text from the transcripts."""
     runs = " and ".join(str(s["runs"]) for s in c["spreads"])
-    if not c["tested"]:
-        return "No speaker is in both series, so there is nothing to test."
+    if not c["tests"]:
+        return "No speaker is in both series and a series has no consensus score, so there is nothing to test."
     results = [s["result"] for s in c["speakers"]]
-    if results.count(TOO_FEW) == c["tested"]:
+    if results.count(TOO_FEW) == c["tested"] and c["consensus"]["result"] in (TOO_FEW, NO_SCORE):
         return f"{runs} runs are too few to tell a real difference from chance."
-    return (
-        f"{results.count(DIFFERENT)} of {c['tested']} speaker(s) closed differently in the two series by more than "
-        f"chance explains ({runs} runs, exact test, 5% level)."
-    )
+    if c["tested"]:
+        stances = (
+            f"{results.count(DIFFERENT)} of {c['tested']} speaker(s) closed differently in the two series by more "
+            f"than chance explains ({runs} runs, exact test, 5% level)."
+        )
+    else:
+        stances = "No speaker is in both series, so no closing stance is tested."
+    return f"{stances} {_consensus_sentence(c['consensus'])}"
+
+
+def _consensus_sentence(consensus: dict) -> str:
+    return {
+        DIFFERENT: f"The final consensus is higher in series {consensus['higher']} by more than chance explains.",
+        UNCLEAR: "The final consensus shows no difference beyond chance.",
+        TOO_FEW: "Too few runs have a consensus score to test it.",
+        NO_SCORE: "The final consensus is not tested, a series has no score.",
+    }[consensus["result"]]
 
 
 def notes(c: dict) -> list[str]:
@@ -135,15 +197,21 @@ def notes(c: dict) -> list[str]:
         )
     elif not c["between"]:
         out.append("The transcripts record no difference in the setup of the two series.")
-    if any(s["result"] == TOO_FEW for s in c["speakers"]):
+    if any(row["result"] == TOO_FEW for row in (*c["speakers"], c["consensus"])):
         out.append(
             f"With so few runs even a speaker who always ends for in one series and always against in the other can "
-            f"stay unproven. {c['tested']} speaker(s) need at least {runs_needed(c['tested'])} runs in each series, "
-            "and far more to notice a smaller shift."
+            f"stay unproven. {c['tests']} test(s), one per speaker and one for the consensus, need at least "
+            f"{runs_needed(c['tests'])} runs in each series, and far more to notice a smaller shift."
+        )
+    unscored = [spread["runs"] - scored for spread, scored in zip(c["spreads"], c["consensus"]["scores"])]
+    if any(unscored):
+        out.append(
+            f"Runs without a consensus score: {unscored[0]} in series A, {unscored[1]} in series B. They are left "
+            "out of the consensus test."
         )
     out.append(
         '"Could be chance" does not mean the series are the same, only that these runs do not show a difference. '
-        "A difference says that the setups lead to other closing stances, not which of them is right."
+        "A difference says that the setups lead to other results, not which of them is right."
     )
     return out
 
@@ -158,9 +226,9 @@ def p_text(p: float) -> str:
     return f"p = {text}"
 
 
-def result_text(speaker: dict) -> str:
-    """``different, p = 0.008``"""
-    return speaker["result"] if speaker["p"] is None else f"{speaker['result']}, {p_text(speaker['p'])}"
+def result_text(row: dict) -> str:
+    """``different, p = 0.008`` for a speaker or for the consensus"""
+    return row["result"] if row["p"] is None else f"{row['result']}, {p_text(row['p'])}"
 
 
 def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, str]) -> str:
@@ -201,17 +269,22 @@ def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, st
         ]
         for s in c["speakers"]
     ])
-    add('<p class="meta">Fisher\'s exact test on the closing stances, one per speaker, p-values corrected for '
-        f"{c['tested']} speaker(s) with Holm's method. A missing POSITION: line counts as its own outcome. Stances "
+    add('<p class="meta">Fisher\'s exact test on the closing stances, one per speaker. All p-values on this '
+        f"page are corrected together for {c['tests']} test(s) with Holm's method. A missing POSITION: line counts as its own outcome. Stances "
         "are found by simple word matching. Speakers are matched by name.</p>")
 
     add("<h2>Final consensus</h2>")
-    table(["", "Lowest", "Median", "Highest", "0 to 100%"], [
-        [label, *([f"{f[k]}%" for k in ("low", "median", "high")] if f else ["-"] * 3), _range(f)]
-        for label, f in zip("AB", (s["final"] for s in c["spreads"]))
+    test = c["consensus"]
+    result = result_text(test) + (f", higher in {test['higher']}" if test["result"] == DIFFERENT else "")
+    add(f"<p>Result: {f'<strong>{result}</strong>' if test['result'] == DIFFERENT else result}</p>")
+    table(["", "Scores", "Lowest", "Median", "Highest", "0 to 100%"], [
+        [label, str(scored), *([f"{f[k]}%" for k in ("low", "median", "high")] if f else ["-"] * 3), _range(f)]
+        for label, scored, f in zip("AB", test["scores"], (s["final"] for s in c["spreads"]))
     ])
-    add('<p class="meta">Last round of each run, how close the speeches were, not who is right. Shown, not '
-        "tested.</p>")
+    add('<p class="meta">Last round of each run, how close the speeches were, not who is right. Exact rank '
+        "test (Mann-Whitney) on the whole percent shown here: it finds scores that are higher in one series, not "
+        "scores that only vary more. The score also counts the stances, so a speaker who closes differently can move "
+        "it; the two results are not independent evidence.</p>")
 
     add("<h2>Setup</h2>")
 

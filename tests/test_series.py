@@ -1,9 +1,9 @@
-"""`agora compare FOLDER FOLDER`: does a speaker close differently in two series by more than chance?"""
+"""`agora compare FOLDER FOLDER`: do two series end differently by more than chance?"""
 
 from __future__ import annotations
 
 import re
-from itertools import combinations
+from itertools import combinations, product
 from pathlib import Path
 
 import pytest
@@ -12,16 +12,24 @@ from test_spread import AGAINST, EVIL, FOR, VAGUE, _debate, _rows, _save
 
 from agora.cli import cli
 from agora.series import (
-    ABSENT, DIFFERENT, TOO_FEW, UNCLEAR, build_series_comparison, exact_p, headline, holm, notes, p_text,
-    render_series_comparison, runs_needed, smallest_p, write_series_comparison,
+    ABSENT, DIFFERENT, NO_SCORE, TOO_FEW, UNCLEAR, build_series_comparison, exact_p, headline, holm, notes, p_text,
+    rank_p, render_series_comparison, runs_needed, smallest_p, write_series_comparison,
 )
 
 
-def _series(**speakers):
-    """One-round runs: ``Ada="ffa"`` is a series of three in which Ada closes for, for, against."""
+def _series(scores=None, **speakers):
+    """One-round runs: ``Ada="ffa"`` is a series of three in which Ada closes for, for, against.
+
+    ``scores``: the final consensus of each run in percent; without it no run has a score and only stances are tested.
+    """
     texts = {"f": FOR, "a": AGAINST, "n": VAGUE, "-": "Nothing."}
-    runs = zip(*speakers.values())
-    return [_debate([{n: texts[c] for n, c in zip(speakers, run) if c != "."}], (0.5,)) for run in runs]
+    runs = list(zip(*speakers.values()))
+    return [
+        _debate(
+            [{n: texts[c] for n, c in zip(speakers, run) if c != "."}], () if score is None else (score / 100,)
+        )
+        for run, score in zip(runs, scores or [None] * len(runs))
+    ]
 
 
 def _by_relabelling(a, b):
@@ -61,7 +69,106 @@ def test_no_result_can_be_below_the_smallest_p():
         assert min(exact_p(a, b) for a, b in tables) == pytest.approx(smallest_p(n, m))
 
 
-def test_holm_corrects_for_the_number_of_speakers():
+@pytest.mark.parametrize("a, b, expected", [
+    ([1, 2, 3, 4, 5], [6, 7, 8, 9, 10], 2 / 252),
+    ([1, 2, 5], [3, 4, 6, 7], 8 / 35),  # U = 2; the published table has 4 of 35 for U <= 2
+    ([10, 30, 50, 70], [20, 40, 60, 80], 48 / 70),  # U = 6; 24 of 70 for U <= 6
+    ([50, 50, 50], [50, 50], 1.0),
+])
+def test_rank_p_gives_the_values_of_the_mann_whitney_tables(a, b, expected):
+    assert rank_p(a, b) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("a, b", [
+    ([50, 50, 60, 70], [60, 80, 80]), ([0, 0], [1, 1, 1]), ([100, 100, 0, 7], [100, 0, 0, 0, 3]), ([5], [5, 6, 9, 9]),
+])
+def test_rank_p_with_equal_scores_matches_dealing_the_runs_out_by_hand(a, b):
+    def rank(v):
+        return sum(x < v for x in (*a, *b)) + (sum(x == v for x in (*a, *b)) + 1) / 2
+
+    ranks = [rank(v) for v in (*a, *b)]
+    middle = len(a) * (len(ranks) + 1) / 2
+    deals = [abs(sum(deal) - middle) for deal in combinations(ranks, len(a))]
+    assert rank_p(a, b) == sum(d >= abs(sum(ranks[:len(a)]) - middle) for d in deals) / len(deals)
+    assert rank_p(b, a) == rank_p(a, b)
+
+
+def test_no_rank_result_can_be_below_the_smallest_p():
+    for n, m in [(2, 2), (3, 3), (2, 4), (4, 3)]:
+        lowest = min(
+            rank_p(deal[:n], deal[n:]) for deal in product(range(4), repeat=n + m)
+            if list(deal[:n]) == sorted(deal[:n]) and list(deal[n:]) == sorted(deal[n:])
+        )
+        assert lowest == pytest.approx(smallest_p(n, m))
+
+
+def test_the_consensus_is_tested_together_with_the_stances():
+    low, high = [50, 51, 52, 53, 54], [60, 61, 62, 63, 64]
+    c = build_series_comparison(_series(low, Ada="fffff"), _series(high, Ada="aaaaa"))
+    assert (c["tested"], c["tests"]) == (1, 2)
+    assert c["consensus"]["p"] == c["speakers"][0]["p"] == pytest.approx(2 * 2 / 252)  # two tests, one correction
+    assert c["consensus"]["result"] == DIFFERENT and c["consensus"]["higher"] == "B"
+    assert headline(c).endswith("The final consensus is higher in series B by more than chance explains.")
+    swapped = build_series_comparison(_series(high, Ada="fffff"), _series(low, Ada="aaaaa"))
+    assert swapped["consensus"]["higher"] == "A"
+
+
+def test_the_consensus_test_makes_the_correction_of_the_stances_stricter():
+    # p = 0.048 for the stance alone passes, together with a second test it does not
+    same = [50, 60, 70, 80, 90]
+    c = build_series_comparison(_series(same, Ada="fffff"), _series(same, Ada="faaaa"))
+    assert (c["speakers"][0]["result"], c["consensus"]["result"]) == (UNCLEAR, UNCLEAR)
+    assert c["speakers"][0]["p"] == pytest.approx(2 * exact_p([5, 0], [1, 4]))
+    assert headline(c).endswith("The final consensus shows no difference beyond chance.")
+
+
+def test_scores_that_look_equal_on_the_page_are_equal_in_the_test():
+    c = build_series_comparison(_series([50.1] * 5, Ada="fffff"), _series([50.3] * 5, Ada="fffff"))
+    assert c["consensus"]["p"] == 1.0
+
+
+def test_runs_without_a_score_are_left_out_and_named():
+    a = _series([50, 51, 52, 53, 54, None], Ada="ffffff")
+    b = _series([60, 61, 62, 63, 64], Ada="fffff")
+    c = build_series_comparison(a, b)
+    assert c["consensus"]["scores"] == [5, 5]
+    assert c["consensus"]["p"] == pytest.approx(2 * 2 / 252)
+    assert any("without a consensus score: 1 in series A, 0 in series B." in n for n in notes(c))
+    assert not any("without a consensus score" in n for n in notes(build_series_comparison(b, b)))
+    few = build_series_comparison(a, _series([60, 61, None, None, None], Ada="fffff"))
+    assert few["consensus"]["result"] == TOO_FEW and few["speakers"][0]["result"] == UNCLEAR
+    assert headline(few).endswith("Too few runs have a consensus score to test it.")
+    assert any(n.startswith("With so few runs") for n in notes(few))
+
+
+def test_a_score_of_zero_is_a_score():
+    c = build_series_comparison(_series([0] * 5, Ada="fffff"), _series([9] * 5, Ada="fffff"))
+    assert c["consensus"]["scores"] == [5, 5] and c["consensus"]["higher"] == "B"
+
+
+def test_the_runs_needed_count_the_consensus_test_too():
+    six = {f"S{i}": "fff" for i in range(6)}  # 5 runs would do for 6 tests, 7 tests need 6
+    c = build_series_comparison(_series([1, 2, 3], **six), _series([4, 5, 6], **six))
+    assert any("7 test(s)" in n and "at least 6 runs" in n for n in notes(c))
+
+
+def test_a_series_without_any_score_is_not_tested_and_does_not_count():
+    c = build_series_comparison(_series([50] * 5, Ada="fffff"), _series(Ada="aaaaa"))
+    assert (c["consensus"]["result"], c["consensus"]["p"], c["tests"]) == (NO_SCORE, None, 1)
+    assert c["speakers"][0]["p"] == pytest.approx(2 / 252)
+    assert headline(c).endswith("The final consensus is not tested, a series has no score.")
+
+
+def test_the_consensus_is_tested_even_when_no_speaker_is_in_both_series():
+    c = build_series_comparison(_series([50] * 5, Bo="fffff"), _series([60] * 5, Cy="aaaaa"))
+    assert c["consensus"]["p"] == pytest.approx(2 / 252)
+    assert headline(c) == (
+        "No speaker is in both series, so no closing stance is tested. "
+        "The final consensus is higher in series B by more than chance explains."
+    )
+
+
+def test_holm_corrects_for_the_number_of_tests():
     assert holm([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
     assert holm([0.6, 0.9]) == [1.0, 1.0]
     assert holm([]) == []
@@ -88,7 +195,11 @@ def test_too_few_runs_are_named_as_such():
     c = build_series_comparison(_series(Ada="fff", Bo="fff"), _series(Ada="aaa", Bo="fff"))
     assert [s["result"] for s in c["speakers"]] == [TOO_FEW, TOO_FEW]
     assert headline(c) == "3 and 3 runs are too few to tell a real difference from chance."
-    assert any("2 speaker(s) need at least 5 runs in each series" in n for n in notes(c))
+    assert any("2 test(s), one per speaker and one for the consensus, need at least 5 runs" in n for n in notes(c))
+    scored = build_series_comparison(_series([1, 2, 3], Ada="fff"), _series([4, 5, 6], Ada="fff"))
+    assert scored["consensus"]["result"] == TOO_FEW
+    assert headline(scored) == "3 and 3 runs are too few to tell a real difference from chance."
+    assert any("2 test(s)" in n for n in notes(c))
 
 
 def test_runs_needed_is_the_first_number_that_can_pass():
@@ -111,7 +222,7 @@ def test_speakers_of_one_series_only_are_listed_but_not_tested():
     assert [(s["name"], s["result"]) for s in c["speakers"]] == [("Ada", DIFFERENT), ("Bo", ABSENT), ("Cy", ABSENT)]
     assert c["tested"] == 1 and c["speakers"][0]["p"] == pytest.approx(2 / 252)
     nobody = build_series_comparison(_series(Bo="ff"), _series(Cy="aa"))
-    assert headline(nobody) == "No speaker is in both series, so there is nothing to test."
+    assert headline(nobody) .startswith("No speaker is in both series and a series has no consensus score, so")
     assert "not there" in render_series_comparison(_series(Bo="ff"), _series(Cy="aa"), ("a", "b"))
 
 
@@ -139,10 +250,11 @@ def test_p_is_never_rounded_to_zero_or_across_the_line():
 
 
 def test_page_shows_counts_result_and_setup():
-    a, b = _series(Ada="fffff", Bo="fafaf"), _series(Ada="aaaaa", Bo="fafaa")
+    a = _series([50, 51, 52, 53, 54], Ada="fffff", Bo="fafaf")
+    b = _series([60, 61, 62, 63, 65], Ada="aaaaa", Bo="fafaa")
     b[0]["provider"] = "fake/two"
     page = render_series_comparison(a, b, ("sonnet", "opus"))
-    assert _rows(page, "Where each speaker ended")[0] == ["Ada", "different, p = 0.016", "for 5", "against 5"]
+    assert _rows(page, "Where each speaker ended")[0] == ["Ada", "different, p = 0.024", "for 5", "against 5"]
     setup = _rows(page, "Setup")
     assert setup[0] == ["Series", "sonnet", "opus", ""]
     assert setup[2] == ["Model", "fake/one", "fake/two", "different"]
@@ -151,7 +263,11 @@ def test_page_shows_counts_result_and_setup():
         run["ask_sources"] = True
     setup = _rows(render_series_comparison(a, b, ("sonnet", "opus")), "Setup")
     assert setup[-1] == ["Asked for sources", "no", "yes", "different"]
-    assert _rows(page, "Final consensus")[1][:4] == ["B", "50%", "50%", "50%"]
+    assert _rows(page, "Final consensus")[1][:5] == ["B", "5", "60%", "62%", "65%"]
+    assert "<p>Result: <strong>different, p = 0.024, higher in B</strong></p>" in page
+    unscored = render_series_comparison(_series(Ada="ff"), _series(Ada="ff"), ("a", "b"))
+    assert "<p>Result: not tested, a series has no score</p>" in unscored
+    assert _rows(unscored, "Final consensus")[0] == ["A", "0", "-", "-", "-", "no score"]
 
 
 def test_model_text_is_escaped_and_nothing_is_loaded():
@@ -177,12 +293,13 @@ def _folders(tmp_path, a, b):
 
 
 def test_cli_compares_two_folders_and_ignores_other_files(tmp_path):
-    folders = _folders(tmp_path, _series(Ada="fffff"), _series(Ada="aaaaa"))
+    folders = _folders(tmp_path, _series([50] * 5, Ada="fffff"), _series([60, 60, 60, 60, 50], Ada="aaaaa"))
     (tmp_path / "one" / "spread.html").write_text("x", encoding="utf-8")
     result = CliRunner().invoke(cli, ["compare", *folders])
     assert result.exit_code == 0, result.output
-    assert "Ada: different, p = 0.008" in result.output
-    assert "different, p = 0.008" in (tmp_path / "one_vs_two.html").read_text(encoding="utf-8")
+    assert "Ada: different, p = 0.016" in result.output
+    assert "Final consensus: different, p = 0.048" in result.output
+    assert "different, p = 0.016" in (tmp_path / "one_vs_two.html").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("break_it, message", [

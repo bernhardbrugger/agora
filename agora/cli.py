@@ -337,8 +337,8 @@ def replay_cmd(transcript: str, output: Optional[str]) -> None:
 def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool) -> None:
     """Compare two debates on the same topic on one HTML page: two JSON transcripts side by side.
 
-    Give two folders instead (each from `agora run --repeat`) to compare two series: an exact test per
-    speaker then says whether their closing stances differ by more than chance.
+    Give two folders instead (each from `agora run --repeat`) to compare two series: exact tests then say
+    whether a speaker's closing stances or the final consensus differ by more than chance.
     """
     from pathlib import Path
 
@@ -366,6 +366,7 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool)
     if series:
         for speaker in series["speakers"]:
             console.print(f"  {escape(speaker['name'])}: {result_text(speaker)}", highlight=False)
+        console.print(f"  Final consensus: {result_text(series['consensus'])}", highlight=False)
         for note in notes(series):
             console.print(f"  [dim]{note}[/dim]", highlight=False)
     console.print(f"  [bold green]✓[/bold green] Comparison saved: [underline]{escape(path)}[/underline]")
