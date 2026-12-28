@@ -36,7 +36,23 @@
           "number": { "type": "integer", "minimum": 1 },
           "phase": { "enum": ["opening", "rebuttal", "cross_examination", "closing"] },
           "consensus": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Consensus score after the round (keyword overlap and position alignment), not a measure of truth." },
-          "moderator": { "type": ["string", "null"], "description": "Moderator intervention read before the round; null if there was none." },
+          "moderator": { "type": ["string", "null"], "description": "Moderator message read before the round (an intervention, a request for sources, or both); null if there was none." },
+          "source_requests": {
+            "type": "array",
+            "description": "Present only with --ask-sources, on a round that opened with a request: the claims of the round before that came without a source. Speakers answer in a line `CLAIM C1: ...`.",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "agent", "round", "text"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^C[1-9][0-9]*$", "description": "Unique in the debate." },
+                "agent": { "type": "string", "description": "Who made the claim and was asked." },
+                "round": { "type": "integer", "minimum": 1, "description": "The round the claim was made in." },
+                "text": { "type": "string", "description": "The sentence, untrusted model output." }
+              }
+            }
+          },
           "turns": {
             "type": "array",
             "items": {
@@ -55,6 +71,7 @@
       }
     },
     "synthesis": { "type": "string", "description": "The moderator's final synthesis." },
+    "ask_sources": { "const": true, "description": "Present only when the debate ran with --ask-sources." },
     "format": {
       "type": "object",
       "description": "Present only when the debate ran with --format: the format that fixed roles, phases and the synthesis outline.",

@@ -18,6 +18,7 @@ from agora.scorecard import (
     claims_in_order,
     crux_cell,
     latest_cruxes,
+    source_requests_note,
     steelman_cell,
     unknown_cards_note,
 )
@@ -174,6 +175,23 @@ def render_replay(t: dict) -> str:
             f'<li><strong>{e(c["agent"])}</strong> (<a href="#r{int(c["round"])}-t{int(c["turn"])}">'
             f"round {int(c['round'])}</a>): {e(c['text'])}</li>" for c in claims
         ) + "</ul>")
+    requests = card["source_requests"]
+    if requests is not None:
+        add("<h3>Source requests</h3>")
+        add(f'<p class="meta">{e(source_requests_note(requests))}</p>')
+        if requests:
+            # the answer is in the asked speaker's turn of the round that opened with the request
+            turn_of = {(r["number"], turn["agent"]): j for r in rounds for j, turn in enumerate(r["turns"])}
+
+            def answer_link(q: dict) -> str:
+                j = turn_of.get((q["asked_in"], q["agent"]))
+                return e(q["outcome"]) if j is None else f'<a href="#r{int(q["asked_in"])}-t{j}">{e(q["outcome"])}</a>'
+
+            add("<ul>" + "".join(
+                f'<li><strong>{e(q["id"])}, {e(q["agent"])}</strong> (round {int(q["round"])}): {e(q["text"])} '
+                f"<strong>{answer_link(q)}</strong>{e(': ' + q['answer']) if q['answer'] else ''}</li>"
+                for q in requests
+            ) + "</ul>")
     cited = [(a["name"], c) for a in card["agents"] for c in a["sources"]]
     add("<h3>Evidence</h3>")
     if cited:

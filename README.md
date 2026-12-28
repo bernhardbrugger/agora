@@ -207,6 +207,27 @@ Before each round (from Round 2 on), the moderator analyses the transcript and d
 - An unexamined assumption is driving the entire disagreement
 - A concrete scenario or edge case would clarify the debate
 
+With `--ask-sources` the moderator also goes after claims without a source. It quotes the figures and studies of the
+last round that came without one, up to three per speaker, and asks for a source or a withdrawal:
+
+```text
+These claims from the last round came without a source:
+- C1, Ana: "Traffic fell 40% after the pilot."
+- C2, Ben: "A study found the opposite."
+```
+
+The request is fixed text built from the scorecard's claim check, so it costs no extra model call, and it works with
+`--no-interventions`, too. The report and the replay page then have a "Source requests" list with what came back
+(output of a debate with scripted speakers, not a model):
+
+```text
+The moderator asked for a source of 3 claim(s): 1 got one, 1 withdrawn, 1 left open. agora did not open or check the sources; a model can invent one. Claims of the last round are not asked about.
+
+- **C1, Ana** (round 1): Traffic fell 40% after the pilot. **sourced**: [source: City traffic count]
+- **C2, Ben** (round 1): A study found the opposite. **withdrawn**: withdrawn
+- **C3, Ben** (round 1): Costs rose 3 billion. **open**
+```
+
 ### Consensus Tracking
 
 After every round, Agora calculates a consensus score combining keyword overlap (Jaccard similarity) and position polarity alignment (from the `POSITION:` sentence each agent must include). The meter shows trends across rounds:
@@ -540,6 +561,9 @@ agora run --topic "Topic" --preset neutral --dynamic --convergence 0.65
 # Disable moderator interventions between rounds
 agora run --topic "Topic" --preset debate_club --no-interventions
 
+# Ask for a source of every figure or study that came without one (no extra model calls)
+agora run --topic "Topic" --preset neutral --ask-sources
+
 # Disable streaming (show full responses after completion)
 agora run --topic "Topic" --preset neutral --no-stream
 
@@ -594,6 +618,7 @@ Agora is a small hobby project. Know what you are getting:
 - **Not on PyPI yet.** Install from the repository: `pip install git+https://github.com/bernhardbrugger/agora` or the clone shown above. The presets ship inside the package (`agora/personas/`); to add your own, use an editable install (`pip install -e .`) and drop the YAML there.
 - **Model aliases are pinned model IDs** (for example `sonnet` → `claude-sonnet-5-5`, `flash` → `gemini-3.8-flash`, `sol` → `gpt-6.2-sol`; the Anthropic and Gemini ones were last checked on 2026-11-26, the OpenAI ones on 2026-11-28). Providers retire models; if an alias fails, pass a current full model ID with `--model`. Gemini runs on the Google Gen AI SDK (`google-genai`); the Gemini path is tested against a fake SDK only, not against the live API.
 - **The scorecard reads words, not meaning.** A stance comes from simple word matching on the `POSITION:` line, and a repeat is word overlap, so a paraphrased argument is not caught. "Unsupported" is a word pattern too: it misses claims phrased without a figure or a study word, and cited sources are listed, never checked. The steelman and crux checks only see whether a `STEELMAN:` or `CRUX:` line is there, not whether it is fair or the real crux.
+- **`--ask-sources` can invite made-up sources.** "Sourced" means the speaker named something in a `CLAIM C1:` line, not that it exists or says what is claimed. The request tells speakers to withdraw rather than invent; whether real models do has not been measured, it was checked with scripted replies only.
 - **A comparison shows differences, not causes.** `agora compare` matches speakers by exact name and puts two transcripts side by side. Two runs of the same model on the same topic already differ by chance, so one pair does not show that the model, format or evidence made the difference. Use `--repeat` on each side and compare the two folders.
 - **Comparing two series finds large shifts, not small ones.** The test (Fisher's exact test per speaker, corrected for the number of speakers with Holm's method, 5% level) covers closing stances only, not the consensus score or the arguments. With 3 speakers, a complete swing needs at least 5 runs on each side. A speaker who goes from 90% "for" to 10% is found in 87% of cases with 10 runs each, one who goes from 90% to 50% in only 15% (55% with 20 runs, 98% with 50). "Could be chance" is therefore not "the same". Checked with scripted replies only; no paid series has been compared.
 - **The spread needs many runs to say much.** `agora run --repeat` counts closing stances and the consensus range over repeats of one setup. After 5 identical results another one could still come up in as many as 45% of further runs (95% confidence limit; 26% after 10), and the page says so. It inherits the word matching of the scorecard, and a stable answer is a habit of the model, not a proof. Tested with scripted replies only; no paid series has been run.

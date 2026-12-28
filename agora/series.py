@@ -221,9 +221,10 @@ def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, st
             e(t["provider"]), e(fmt["name"]) if fmt else "none", str(int(t["planned_rounds"])),
             e(", ".join(x["name"] for x in t["agents"])),
             e(", ".join(x["title"] for x in t.get("evidence") or [])) or "none",
+            "yes" if t.get("ask_sources") else "no",
         ]
 
-    keys = ("model", "format", "planned rounds", "speakers", "evidence cards")
+    keys = ("model", "format", "planned rounds", "speakers", "evidence cards", "asked for sources")
     table(["", "A", "B", ""], [
         ["Series", e(labels[0]), e(labels[1]), ""],
         ["Runs", str(len(a)), str(len(b)), ""],

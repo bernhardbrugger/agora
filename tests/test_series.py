@@ -146,7 +146,11 @@ def test_page_shows_counts_result_and_setup():
     setup = _rows(page, "Setup")
     assert setup[0] == ["Series", "sonnet", "opus", ""]
     assert setup[2] == ["Model", "fake/one", "fake/two", "different"]
-    assert [row[3] for row in setup[3:]] == ["same"] * 4
+    assert [row[3] for row in setup[3:]] == ["same"] * 5
+    for run in b:
+        run["ask_sources"] = True
+    setup = _rows(render_series_comparison(a, b, ("sonnet", "opus")), "Setup")
+    assert setup[-1] == ["Asked for sources", "no", "yes", "different"]
     assert _rows(page, "Final consensus")[1][:4] == ["B", "50%", "50%", "50%"]
 
 

@@ -86,6 +86,11 @@ def cli():
     help="Disable moderator interventions between rounds.",
 )
 @click.option(
+    "--ask-sources", "ask_sources", is_flag=True, default=False,
+    help="From round 2 on, the moderator quotes figures and studies of the last round that came without a source "
+         "and asks the speaker for a source or a withdrawal. Costs no extra model calls.",
+)
+@click.option(
     "--replay", "make_replay", is_flag=True, default=False,
     help="Also write the HTML replay page next to the report (same as running 'agora replay' on the transcript).",
 )
@@ -128,6 +133,7 @@ def run(
     dynamic: bool,
     convergence: float,
     no_interventions: bool,
+    ask_sources: bool,
     make_replay: bool,
     evidence_files: tuple[str, ...],
     mcp_server: Optional[str],
@@ -242,6 +248,7 @@ def run(
         moderator_interventions=not no_interventions,
         debate_format=debate_format,
         evidence=evidence,
+        ask_sources=ask_sources,
     )
     if repeat > 1:
         _run_repeated(repeat, output, debate, make_replay, ask=not yes)

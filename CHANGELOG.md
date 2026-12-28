@@ -7,6 +7,10 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Added
+- `agora run --ask-sources` (off by default): from round 2 on, the moderator quotes the unsupported claims of the last
+  round, up to three per speaker, and asks for a source or a withdrawal. The scorecard lists every request with what
+  came back: sourced, withdrawn or left open. It costs no extra model call. The transcript records the switch and the
+  requests in two optional fields, and the compare and spread pages name the switch as a difference in the setup.
 - `agora compare FOLDER FOLDER`: two series of repeated debates (each from `agora run --repeat`) on one HTML page. Per
   speaker it shows the closing stances of both series and an exact test, corrected for the number of speakers, that
   tells a difference from chance. It says when there are too few runs, when a series is not made of pure repeats and

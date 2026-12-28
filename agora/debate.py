@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from agora.agent import Agent, PHASE_LABELS
+from agora.claims import request_text, source_requests
 from agora.moderator import Moderator
 from agora.providers.base import LLMProvider
 from agora import renderer
@@ -132,12 +133,17 @@ def run_debate(
     moderator_interventions: bool = True,
     debate_format: Optional[dict] = None,
     evidence: Optional[list[dict]] = None,
+    ask_sources: bool = False,
 ) -> str:
     """
     Run a full structured debate and return the path to the saved report.
 
     ``evidence`` (from ``agora.evidence.load_evidence``) is given to every speaker,
     listed in the report and recorded in the transcript.
+
+    ``ask_sources`` adds the last round's unsupported claims to the moderator's message and asks
+    for a source or a withdrawal (``agora.claims``). It works without interventions, too, and
+    makes no model call of its own.
 
     Debate structure:
       Round 1              → Opening statements
@@ -177,6 +183,7 @@ def run_debate(
     history: list[dict] = []
     consensus_scores: list[float] = []
     interventions: dict[int, str] = {}
+    asked: dict[int, list[dict]] = {}
 
     effective_rounds = rounds
     current_round = 0
@@ -196,9 +203,14 @@ def run_debate(
             intervention = moderator.generate_intervention(
                 topic, history, agent_names, current_round, last_score
             )
-            if intervention:
-                interventions[current_round] = intervention
-                renderer.print_moderator_intervention(intervention, current_round)
+        if ask_sources:
+            requests = source_requests(history, current_round, 1 + sum(len(r) for r in asked.values()))
+            if requests:
+                asked[current_round] = requests
+                intervention = "\n\n".join(filter(None, [intervention, request_text(requests)]))
+        if intervention:
+            interventions[current_round] = intervention
+            renderer.print_moderator_intervention(intervention, current_round)
 
         # ── Agent responses ──────────────────────────────────────────────
         for agent in agents:
@@ -250,6 +262,7 @@ def run_debate(
         topic, agent_configs, rounds, provider_label,
         history, synthesis, consensus_scores, interventions,
         debate_format=debate_format, evidence=evidence,
+        source_requests=asked if ask_sources else None,
     )
     report_path = _save_report(
         topic, agent_configs, effective_rounds, provider_label,

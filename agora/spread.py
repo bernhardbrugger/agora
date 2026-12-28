@@ -46,6 +46,7 @@ def _setup(t: dict) -> dict[str, object]:
         "planned rounds": t["planned_rounds"],
         "speakers": [(a["name"], a.get("role", "")) for a in t["agents"]],
         "evidence cards": [(c["title"], c["text"]) for c in t.get("evidence") or []],
+        "asked for sources": bool(t.get("ask_sources")),
     }
 
 

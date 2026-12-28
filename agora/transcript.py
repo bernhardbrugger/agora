@@ -31,11 +31,14 @@ def build_transcript(
     created: Optional[datetime] = None,
     debate_format: Optional[dict] = None,
     evidence: Optional[list[dict]] = None,
+    source_requests: Optional[dict[int, list[dict]]] = None,
 ) -> dict:
     """Return the whole debate as a JSON-ready dict (schema version 1).
 
     With a debate format, the optional ``format`` field records its id, name and disclaimer;
     with evidence cards, the optional ``evidence`` field records the cards the speakers saw.
+    ``source_requests`` (round -> claims asked about, None when ``--ask-sources`` was off) sets
+    ``ask_sources`` and, on every round that opened with such a request, ``source_requests``.
     """
     from agora.debate import position_polarity  # avoid an import cycle
 
@@ -53,6 +56,8 @@ def build_transcript(
                 "moderator": interventions.get(number),
                 "turns": [],
             })
+            if source_requests and source_requests.get(number):
+                rounds[-1]["source_requests"] = source_requests[number]
         rounds[-1]["turns"].append({
             "agent": entry["agent"],
             "text": entry["text"],
@@ -77,6 +82,8 @@ def build_transcript(
             "name": debate_format["name"],
             "disclaimer": debate_format["disclaimer"],
         }
+    if source_requests is not None:
+        transcript["ask_sources"] = True
     if evidence:
         transcript["evidence"] = [
             {"id": c["id"], "title": c["title"], "text": c["text"], "truncated": c["truncated"]}

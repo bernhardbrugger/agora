@@ -30,15 +30,20 @@ good argument or by a bad one.
   answered the other way, out of all their turns. The Cruxes list quotes each
   speaker's latest one: what was still open for them when they last spoke.
   agora checks that the line is there; it does not match cruxes across speakers.
+* **Source requests** (only with ``--ask-sources``) lists every claim the
+  moderator asked about and what came back in the speaker's ``CLAIM C1:`` line:
+  ``sourced``, ``withdrawn`` or ``open`` (no line, or one with neither a source
+  nor a withdrawal). A named source is not opened or checked.
 
-``POSITION:``, ``STEELMAN:`` and ``CRUX:`` lines never count as repeats or as
-unsupported claims (a steelman restates the other side, a crux is a question).
+``POSITION:``, ``STEELMAN:``, ``CRUX:`` and ``CLAIM C1:`` lines never count as
+repeats or as unsupported claims (a steelman restates the other side, a crux is
+a question, a claim line restates the claim it answers).
 """
 
 from __future__ import annotations
 
 import re
-from typing import Optional
+from typing import Iterable, Optional
 
 REPEAT_MIN_WORDS = 8
 REPEAT_OVERLAP = 0.8
@@ -61,6 +66,11 @@ _LEADING_CITATIONS = re.compile("(?:[(\\s]*\0\\d+\0[),;.\\s]*)+")
 # "STEELMAN: ..." at the start of a line, also with Markdown emphasis such as "**STEELMAN:** ..."
 _STEELMAN = re.compile(r"^[ \t*_>]*STEELMAN[ \t*_]*:[ \t*_]*(.*?)[ \t*_]*$", re.I | re.M)
 _CRUX = re.compile(r"^[ \t*_>]*CRUX[ \t*_]*:[ \t*_]*(.*?)[ \t*_]*$", re.I | re.M)
+# the answer to a source request: "CLAIM C2: [source: ...]" or "- **CLAIM C2:** withdrawn"
+_CLAIM_ANSWER = re.compile(r"^[ \t*_>-]*CLAIMS?[ \t]+(C\d+(?:[ \t]*(?:,|&|and)[ \t]*C\d+)*)[ \t*_]*:[ \t*_]*(.*?)[ \t*_]*$", re.I | re.M)
+_WITHDRAWN = re.compile(r"(?:I[ \t]+(?:hereby[ \t]+)?)?withdraw(?:n|ing)?\b", re.I)
+# "[source: none]" and the like, or the placeholder copied from the request, names nothing
+_NO_SOURCE = re.compile(r"(?:none|no source|unknown|n/?a|(?:my |our )?own estimate|<publication, .*>)\.?$", re.I)
 # a citation that names evidence cards only: "E3", "E1, E3", "e2; E4"
 _CARD_REFS = re.compile(r"^E\d+(?:\s*[,;]\s*E\d+)*$", re.I)
 
@@ -75,10 +85,11 @@ def stance(polarity: float) -> str:
 
 
 def _body(text: str) -> str:
-    """The turn without its POSITION, STEELMAN and CRUX lines."""
+    """The turn without its POSITION, STEELMAN, CRUX and CLAIM lines."""
     return "\n".join(
         line for line in text.splitlines()
-        if not line.strip().upper().startswith("POSITION:") and not _STEELMAN.match(line) and not _CRUX.match(line)
+        if not line.strip().upper().startswith("POSITION:")
+        and not any(pattern.match(line) for pattern in (_STEELMAN, _CRUX, _CLAIM_ANSWER))
     )
 
 
@@ -98,6 +109,63 @@ def steelman(text: str) -> Optional[str]:
 def crux(text: str) -> Optional[str]:
     """The text of the first non-empty ``CRUX:`` line of a turn, or None."""
     return _first_line(_CRUX, text)
+
+
+def _names_a_source(cited: str, cards: set[str]) -> bool:
+    if _NO_SOURCE.match(cited):
+        return False
+    if cards and _CARD_REFS.match(cited):  # an evidence card that was never given is no source
+        return all(c in cards for c in re.findall(r"E\d+", cited.upper()))
+    return True
+
+
+def claim_answer(text: str, claim_id: str, cards: Iterable[str] = ()) -> tuple[str, Optional[str]]:
+    """What a turn says about a claim it was asked to back: ``(outcome, the words after CLAIM C1:)``.
+
+    ``withdrawn`` when the line starts with a withdrawal, ``sourced`` when it names a
+    ``[source: ...]``, else ``open``. When a claim has several lines the last one counts.
+    """
+    said = [
+        " ".join(m.group(2).split()) for m in _CLAIM_ANSWER.finditer(text)
+        if claim_id in re.findall(r"C\d+", m.group(1).upper())
+    ]
+    if not said or not said[-1]:
+        return "open", None
+    answer = said[-1]
+    if _WITHDRAWN.match(answer):
+        return "withdrawn", answer
+    if any(_names_a_source(cited, set(cards)) for cited in sources(answer)):
+        return "sourced", answer
+    return "open", answer
+
+
+def source_request_results(transcript: dict) -> Optional[list[dict]]:
+    """Every request of the moderator with ``asked_in``, ``outcome`` and ``answer``; None without ``--ask-sources``.
+
+    Only the asked speaker's turn in the round that opened with the request counts as an answer.
+    """
+    if not transcript.get("ask_sources"):
+        return None
+    cards = [c["id"] for c in transcript.get("evidence") or []]
+    out = []
+    for rnd in transcript.get("rounds", []):
+        for request in rnd.get("source_requests") or []:
+            said = "\n".join(t["text"] for t in rnd["turns"] if t["agent"] == request["agent"])
+            outcome, answer = claim_answer(said, request["id"], cards)
+            out.append({**request, "asked_in": rnd["number"], "outcome": outcome, "answer": answer})
+    return out
+
+
+def source_requests_note(results: list[dict]) -> str:
+    """One sentence with the totals, the same in the report and on the replay page."""
+    if not results:
+        return "The moderator was set to ask for missing sources, but no claim before the last round needed one."
+    count = {o: sum(1 for r in results if r["outcome"] == o) for o in ("sourced", "withdrawn", "open")}
+    return (
+        f"The moderator asked for a source of {len(results)} claim(s): {count['sourced']} got one, "
+        f"{count['withdrawn']} withdrawn, {count['open']} left open. agora did not open or check the sources; "
+        "a model can invent one. Claims of the last round are not asked about."
+    )
 
 
 def unknown_cards(scorecard: dict) -> list[tuple[str, str]]:
@@ -232,6 +300,7 @@ def build_scorecard(transcript: dict) -> dict:
         "crux_due": sum(a["crux_due"] for a in agents),
         "cruxes": sum(len(a["cruxes"]) for a in agents),
         "cards": [c["id"] for c in transcript.get("evidence") or []],
+        "source_requests": source_request_results(transcript),
     }
 
 
@@ -302,6 +371,16 @@ def scorecard_markdown(scorecard: dict) -> str:
         lines.append("Ask for a source before you rely on one of these. Unsupported does not mean wrong.")
         lines.append("")
         lines += [f"- **{c['agent']}** (round {c['round']}): {c['text']}" for c in claims]
+    requests = scorecard["source_requests"]
+    if requests is not None:
+        lines += ["", "### Source requests", "", source_requests_note(requests)]
+        if requests:
+            lines.append("")
+            lines += [
+                f"- **{r['id']}, {r['agent']}** (round {r['round']}): {r['text']} **{r['outcome']}**"
+                + (f": {r['answer']}" if r["answer"] else "")
+                for r in requests
+            ]
     cited = [(a["name"], c) for a in scorecard["agents"] for c in a["sources"]]
     lines += ["", "### Evidence", ""]
     if cited:

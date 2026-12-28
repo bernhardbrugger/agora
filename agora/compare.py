@@ -50,6 +50,7 @@ def _setup(t: dict) -> list[tuple[str, str]]:
         ("Rounds", f"{len(t['rounds'])} of {t['planned_rounds']} planned"),
         ("Speakers", ", ".join(a["name"] for a in t["agents"])),
         ("Evidence cards", ", ".join(c["title"] for c in t.get("evidence") or []) or "none"),
+        ("Asked for sources", "yes" if t.get("ask_sources") else "no"),
     ]
 
 
