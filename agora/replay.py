@@ -244,10 +244,16 @@ def render_replay(t: dict) -> str:
     return "\n".join(out) + "\n"
 
 
+def _write_page(target: Path, page: str, *transcripts: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() and any(target.samefile(source) for source in transcripts):
+        raise ValueError(f"refusing to overwrite an input transcript: {target}")
+    target.write_text(page, encoding="utf-8")
+
+
 def write_replay(transcript_path: str | Path, output: str | Path | None = None) -> str:
     """Render a transcript file to HTML; by default next to it with the suffix .html."""
     t = load_transcript(transcript_path)
     target = Path(output) if output else Path(transcript_path).with_suffix(".html")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(render_replay(t), encoding="utf-8")
+    _write_page(target, render_replay(t), Path(transcript_path))
     return str(target)

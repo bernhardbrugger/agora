@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime, timezone
 
@@ -98,6 +99,29 @@ def test_write_defaults_to_the_transcript_name(tmp_path):
     out = write_replay(src)
     assert out.endswith("debate_x.html")
     assert (tmp_path / "debate_x.html").read_text(encoding="utf-8").startswith("<!doctype html>")
+
+
+@pytest.mark.parametrize("command", ["replay", "compare", "spread"])
+def test_html_output_cannot_replace_an_input(tmp_path, command):
+    files = [tmp_path / "first.json"]
+    if command != "replay":
+        files.append(tmp_path / "second.json")
+    inputs = [save_transcript(path, _transcript()) for path in files]
+    original = files[-1].read_bytes()
+    result = CliRunner().invoke(cli, [command, *inputs, "-o", inputs[-1]])
+    assert files[-1].read_bytes() == original
+    assert result.exit_code == 1
+    assert "overwrite" in result.output
+
+
+def test_default_replay_output_is_a_hard_link_to_the_transcript(tmp_path):
+    src = save_transcript(tmp_path / "debate.json", _transcript())
+    try:
+        os.link(src, tmp_path / "debate.html")
+    except OSError:
+        pytest.skip("hard links unavailable")
+    with pytest.raises(ValueError, match="overwrite"):
+        write_replay(src)
 
 
 @pytest.fixture

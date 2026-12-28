@@ -112,6 +112,7 @@ reconstructed from the git history.
   account of what is tested.
 
 ### Fixed
+- `replay`, `compare` and `spread` refuse to write HTML over any of their input transcripts, even through a file link.
 - Two debates on the same topic that ended in the same second wrote to the same file, so the first report and its
   transcript were lost (five quick `--dry-run` debates left one report). The later one now gets `_2`, `_3`, ...
 - The Grok aliases `grok` (default) and `grok-mini` pointed to `grok-3` and `grok-3-mini`, which no longer appear

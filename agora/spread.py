@@ -14,7 +14,7 @@ from statistics import median
 from typing import Optional
 
 from agora.compare import _COMPARE_CSS, _topic_key
-from agora.replay import _CSS, DISCLAIMER, load_transcript
+from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.scorecard import build_scorecard, latest_cruxes
 
 STANCES = ("for", "against", "neutral")
@@ -267,6 +267,5 @@ def write_spread(files: list[str | Path], output: str | Path | None = None) -> t
             raise ValueError(f"{path} is about {t['topic']!r}, {paths[0]} about {transcripts[0]['topic']!r}")
     page = render_spread(transcripts, [p.name for p in paths])
     target = Path(output) if output else paths[0].with_name("spread.html")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(page, encoding="utf-8")
+    _write_page(target, page, *paths)
     return str(target), build_spread(transcripts)

@@ -10,7 +10,7 @@ from html import escape
 from pathlib import Path
 from typing import Optional
 
-from agora.replay import _CSS, DISCLAIMER, load_transcript
+from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.scorecard import build_scorecard, latest_cruxes, stance
 
 NOTE = (
@@ -254,6 +254,5 @@ def write_comparison(
         )
     page = render_comparison(a, b)
     target = Path(output) if output else first.with_name(f"{first.stem}_vs_{second.stem}.html")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(page, encoding="utf-8")
+    _write_page(target, page, first, second)
     return str(target), headline(build_comparison(a, b))
