@@ -17,8 +17,9 @@ good argument or by a bad one.
   only ``E1``-``E2`` exist) is named as an unknown card.
 * **Unsupported** counts sentences that state a figure (a percentage, an amount
   in millions or billions, a multiple) or lean on a study, survey, report or
-  statistic, with no ``[source: ...]`` in the same sentence. This is a word
-  pattern, not fact checking: a claim phrased without such words is missed.
+  statistic, with no ``[source: ...]`` in the same sentence or right after it.
+  Every list item stands for itself. This is a word pattern, not fact checking:
+  a claim phrased without such words is missed.
 * **Steelman** counts the turns from round 2 on in which a speaker stated the
   best argument of the other side in a ``STEELMAN:`` line, out of the turns
   where one was asked for. agora checks that the line is there, not how good
@@ -50,6 +51,11 @@ _CLAIM = re.compile(
     r"|data (?:shows?|suggests?)|reports? (?:that|shows?|found))\b",
     re.I,
 )
+# a new paragraph or list item starts a new claim even when the text before it has no full stop
+_BLOCK_SPLIT = re.compile(r"\n[ \t]*\n|\n(?=[ \t]*(?:[-*+•]|\d+[.)])[ \t])")
+# while sentences are split a citation is "\0<index>\0", so "[source: U.S. Census]" is not cut at its full stops
+_HELD = re.compile("\0(\\d+)\0")
+_LEADING_CITATIONS = re.compile("(?:[(\\s]*\0\\d+\0[),;.\\s]*)+")
 # "STEELMAN: ..." at the start of a line, also with Markdown emphasis such as "**STEELMAN:** ..."
 _STEELMAN = re.compile(r"^[ \t*_>]*STEELMAN[ \t*_]*:[ \t*_]*(.*?)[ \t*_]*$", re.I | re.M)
 _CRUX = re.compile(r"^[ \t*_>]*CRUX[ \t*_]*:[ \t*_]*(.*?)[ \t*_]*$", re.I | re.M)
@@ -120,13 +126,36 @@ def sources(text: str) -> list[str]:
     return out
 
 
+def unsupported_claims(text: str) -> list[str]:
+    """The sentences with a figure or a study/statistic cue but no ``[source: ...]``, in order.
+
+    A citation counts for the sentence it stands in, or for the claim it directly
+    follows (``Costs fell 40%. [source: City budget]``).
+    """
+    held: list[str] = []
+
+    def hold(match: re.Match) -> str:
+        held.append(match.group(0))
+        return f"\0{len(held) - 1}\0"
+
+    masked = _SOURCE.sub(hold, _body(text).replace("\0", " "))
+    open_claims: list[str] = []
+    for block in _BLOCK_SPLIT.split(masked):
+        follows_claim = False
+        for sentence in _SENTENCE_SPLIT.split(block.strip()):
+            leading = _LEADING_CITATIONS.match(sentence)
+            if leading and follows_claim:
+                open_claims.pop()
+                sentence = sentence[leading.end():]
+            follows_claim = bool(_CLAIM.search(_HELD.sub(" ", sentence))) and not _HELD.search(sentence)
+            if follows_claim:
+                open_claims.append(" ".join(sentence.split()))
+    return open_claims
+
+
 def unsupported(text: str) -> int:
-    """Sentences with a figure or a study/statistic cue but no ``[source: ...]``."""
-    count = 0
-    for sentence in _SENTENCE_SPLIT.split(_body(text)):
-        if _CLAIM.search(_SOURCE.sub(" ", sentence)) and not _SOURCE.search(sentence):
-            count += 1
-    return count
+    """How many sentences :func:`unsupported_claims` finds."""
+    return len(unsupported_claims(text))
 
 
 def _sentences(text: str) -> list[frozenset[str]]:

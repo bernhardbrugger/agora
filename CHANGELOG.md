@@ -130,6 +130,10 @@ reconstructed from the git history.
   `--provider gemini` failed without `--model`. `flash` now means `gemini-3.8-flash` (stable) and `pro` means
   `gemini-3.1-pro-preview` (Google lists no stable Pro model). The `thinking` alias is gone: its ID
   `gemini-2.0-flash-thinking` is not on Google's model or deprecation pages. Checked on those pages, not live.
+- The scorecard counted some claims wrongly as unsupported and missed others. A citation after the full stop
+  (`Costs fell 40%. [source: City budget]`) and one with a full stop inside (`[source: U.S. Census]`) now count for
+  their claim, and in a list one cited item no longer covers the items without a source. Numbers in the scorecard of
+  an older transcript can change when it is rendered again.
 - Without the `mcp` package, `agora mcp`, `--mcp-server` and their help said `pip install "agora-debate[mcp]"`, a
   name that is not on PyPI (the command failed, and anyone could register the name). They now say
   `pip install "mcp>=1.2"`, which works however agora was installed.

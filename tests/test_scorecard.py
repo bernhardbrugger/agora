@@ -15,6 +15,7 @@ from agora.scorecard import (
     steelman,
     unknown_cards,
     unsupported,
+    unsupported_claims,
 )
 
 LONG = "Rates matter more than earnings for long duration assets in every cycle we have seen."
@@ -128,6 +129,28 @@ def test_a_figure_or_a_study_without_a_source_is_unsupported(sentence):
 ])
 def test_plain_sentences_are_not_claims(sentence):
     assert unsupported(sentence) == 0
+
+
+@pytest.mark.parametrize("text, claims", [
+    # a citation right after the full stop belongs to the claim before it, and only to that one
+    ("Costs fell 40%. [source: City budget]", []),
+    ("Costs fell 40%. ([source: City budget]) Then we left.", []),
+    ("Costs fell 40%. [source: City budget] Fares rose 50%.", ["Fares rose 50%."]),
+    ("Costs fell 40%. We differ. [source: City budget]", ["Costs fell 40%."]),
+    # full stops inside a citation do not cut the sentence in two
+    ("Costs fell 40% [source: U.S. Dept. of Energy].", []),
+    # list items stand for themselves, with or without a full stop
+    ("- Costs fell 40%\n- Fares rose 50%\n- Trips grew 3 times [source: A]", ["- Costs fell 40%", "- Fares rose 50%"]),
+    ("1. Costs fell 40%\n   overall [source: A]\n2) Fares rose 50%", ["2) Fares rose 50%"]),
+    ("Costs fell 40%\n\nWe differ [source: A]", ["Costs fell 40%"]),
+    # a wrapped line is one sentence, an ordinary citation at the start still counts
+    ("Costs fell by\n40% overall.", ["Costs fell by 40% overall."]),
+    ("[source: A] Costs fell 40%.", []),
+    ("We agree. [source: A] puts the drop at 40%.", []),
+])
+def test_which_sentences_are_unsupported(text, claims):
+    assert unsupported_claims(text) == claims
+    assert unsupported(text) == len(claims)
 
 
 def test_every_speaker_is_told_how_to_cite():
