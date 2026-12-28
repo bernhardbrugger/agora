@@ -10,6 +10,7 @@ the replay page the result loads nothing from outside and escapes every string f
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from html import escape
 from math import comb
 from pathlib import Path
@@ -91,6 +92,48 @@ def runs_needed(tests: int) -> int:
     while smallest_p(runs, runs) * tests >= LEVEL:
         runs += 1
     return runs
+
+
+@lru_cache(maxsize=None)
+def _found(runs: int, tests: int) -> list[tuple[int, int]]:
+    """All pairs "x of ``runs`` for in one series, y in the other" that `compare` calls different, the rest against."""
+    counts = range(runs + 1)
+    return [
+        (x, y) for x in counts for y in counts if exact_p([x, runs - x], [y, runs - y]) * tests < LEVEL
+    ]
+
+
+def chance_to_find(runs: int, tests: int, before: float, after: float) -> float:
+    """How often two series of ``runs`` show a speaker who ends for with chance ``before`` in one, ``after`` in the other.
+
+    Exact, by adding up every possible pair of counts. The speaker is taken as the only difference, so its
+    p-value gets the full correction for ``tests`` tests; it would be a little easier if others moved as well.
+    """
+    def likely(share: float, x: int) -> float:
+        return comb(runs, x) * share**x * (1 - share) ** (runs - x)
+
+    return sum(likely(before, x) * likely(after, y) for x, y in _found(runs, tests))
+
+
+def what_runs_can_show(runs: int, speakers: int) -> str:
+    """Said before a series is paid for: what a comparison with a second one of the same length could find."""
+    tests = speakers + 1  # one per speaker and one for the final consensus
+    if runs < runs_needed(tests):
+        return (
+            f"{runs} runs are too few to compare with a second series later (agora compare): even a speaker who always "
+            f"ends for in one and always against in the other could be chance. With {speakers} speakers that takes at "
+            f"least {runs_needed(tests)} runs in each series, and far more for a smaller shift."
+        )
+    large, small = (_percent(chance_to_find(runs, tests, 0.9, after)) for after in (0.1, 0.5))
+    return (
+        f"Compared with a second series of {runs} runs (agora compare), a speaker who ends for in 90% of runs in one "
+        f"and 10% in the other would be found in {large} of cases, 90% against 50% in {small}."
+    )
+
+
+def _percent(share: float) -> str:
+    """``87%``; a chance is never rounded to never or always."""
+    return "under 1%" if share < 0.01 else "over 99%" if share > 0.99 else f"{share:.0%}"
 
 
 def holm(p_values: list[float]) -> list[float]:

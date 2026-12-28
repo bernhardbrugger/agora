@@ -9,6 +9,7 @@ import pytest
 from click.testing import CliRunner
 
 from agora.cli import cli
+from agora.formats import load_format
 from agora.providers.base import LLMProvider
 from agora.repeat import model_calls, repeat_folder
 
@@ -97,6 +98,14 @@ def test_a_paid_series_asks_first_and_no_means_no_call(run, tmp_path):
     assert "on your own API key" in result.flat
     assert fake.calls == 0
     assert not list(tmp_path.iterdir())
+
+
+def test_what_the_runs_can_show_is_said_before_the_question(run):
+    result = run(Scripted(), "--agents", "3", "--rounds", "2", "--repeat", "10", answer="n\n")
+    assert result.flat.index("in 87% of cases") < result.flat.index("Continue?")
+    result = run(Scripted(), "--format", "court", "--repeat", "3", answer="n\n")
+    speakers = len(load_format("court")["agents"])
+    assert "3 runs are too few" in result.flat and f"With {speakers} speakers" in result.flat
 
 
 def test_a_dry_run_does_not_ask(run):

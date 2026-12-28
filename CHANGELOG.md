@@ -7,6 +7,9 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Added
+- `agora run --repeat N` says before the first call what a comparison with a second series of N runs could find at all:
+  how often it would notice a large and a medium shift of one speaker, or that N is too few for any. The numbers come
+  from the exact test `agora compare` uses.
 - `agora compare FOLDER FOLDER` also tests the final consensus score of the two series (exact Mann-Whitney rank test,
   equal scores allowed) and says in which series it is higher. It shares one correction with the stance tests, so a
   speaker's result now needs slightly stronger evidence than before. Runs without a score are left out and named.

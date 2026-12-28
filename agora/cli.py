@@ -274,6 +274,7 @@ def _run_repeated(times: int, output: str, debate: dict, make_replay: bool, ask:
     from rich.markup import escape
 
     from agora.repeat import model_calls, repeat_debate, repeat_folder
+    from agora.series import what_runs_can_show
 
     each = model_calls(len(debate["agent_configs"]), debate["rounds"], debate["moderator_interventions"])
     offline = debate["provider_name"].lower() == "dryrun"
@@ -283,6 +284,7 @@ def _run_repeated(times: int, output: str, debate: dict, make_replay: bool, ask:
         f"{' (canned replies, no cost)' if offline else ', plus retries, on your own API key'}.",
         highlight=False,
     )
+    console.print(f"  {what_runs_can_show(times, len(debate['agent_configs']))}", highlight=False)
     if ask and not offline and not click.confirm("Continue?"):
         sys.exit(0)
 

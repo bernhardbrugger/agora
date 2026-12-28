@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from itertools import combinations, product
+from math import comb
 from pathlib import Path
 
 import pytest
@@ -12,8 +13,9 @@ from test_spread import AGAINST, EVIL, FOR, VAGUE, _debate, _rows, _save
 
 from agora.cli import cli
 from agora.series import (
-    ABSENT, DIFFERENT, NO_SCORE, TOO_FEW, UNCLEAR, build_series_comparison, exact_p, headline, holm, notes, p_text,
-    rank_p, render_series_comparison, runs_needed, smallest_p, write_series_comparison,
+    ABSENT, DIFFERENT, NO_SCORE, TOO_FEW, UNCLEAR, build_series_comparison, chance_to_find, exact_p, headline, holm,
+    notes, p_text, rank_p, render_series_comparison, runs_needed, smallest_p, what_runs_can_show,
+    write_series_comparison,
 )
 
 
@@ -210,6 +212,40 @@ def test_runs_needed_is_the_first_number_that_can_pass():
             a = _series(**{name: "f" * k for name in names})
             b = _series(**{name: ("a" if name == "S0" else "f") * k for name in names})
             assert build_series_comparison(a, b)["speakers"][0]["result"] == expected
+
+
+def test_the_chance_to_find_a_shift_is_how_often_the_comparison_calls_it_different():
+    """Every possible pair of series goes through the real comparison, weighted by how likely it is."""
+    runs, before, after = 6, 0.9, 0.2
+    found = 0.0
+    for x, y in product(range(runs + 1), repeat=2):
+        a, b = (
+            _series([50] * runs, Ada="f" * n + "a" * (runs - n), Ben="f" * runs, Cy="a" * runs) for n in (x, y)
+        )
+        if build_series_comparison(a, b)["speakers"][0]["result"] == DIFFERENT:
+            found += comb(runs, x) * before**x * (1 - before) ** (runs - x) * (
+                comb(runs, y) * after**y * (1 - after) ** (runs - y))
+    assert 0.1 < found < 0.9
+    assert chance_to_find(runs, 4, before, after) == pytest.approx(found, rel=1e-9)
+
+
+def test_the_chances_named_in_the_readme():
+    assert [round(100 * chance_to_find(n, 4, 0.9, after)) for n, after in [(10, 0.1), (10, 0.5), (20, 0.5), (50, 0.5)]
+            ] == [87, 15, 50, 97]
+
+
+def test_what_a_number_of_runs_can_show():
+    assert "in 87% of cases, 90% against 50% in 15%." in what_runs_can_show(10, 3)
+    assert "second series of 20 runs" in what_runs_can_show(20, 3)
+    assert "in over 99% of cases" in what_runs_can_show(20, 3)  # 99.96%, not a promise
+    assert "under 1%" in what_runs_can_show(6, 4)  # five tests, 0.9%
+
+
+@pytest.mark.parametrize("speakers, enough", [(2, 5), (3, 5), (6, 6)])
+def test_too_few_runs_are_named_before_they_are_paid_for(speakers, enough):
+    said = what_runs_can_show(enough - 1, speakers)
+    assert said.startswith(f"{enough - 1} runs are too few") and f"at least {enough} runs in each series" in said
+    assert "too few" not in what_runs_can_show(enough, speakers)
 
 
 def test_a_missing_position_line_is_an_outcome_of_its_own():
