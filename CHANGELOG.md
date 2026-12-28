@@ -7,6 +7,10 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Added
+- `agora compare FOLDER FOLDER`: two series of repeated debates (each from `agora run --repeat`) on one HTML page. Per
+  speaker it shows the closing stances of both series and an exact test, corrected for the number of speakers, that
+  tells a difference from chance. It says when there are too few runs, when a series is not made of pure repeats and
+  when the setups differ in more than one thing. No model involved. Two single transcripts work as before.
 - The scorecard quotes every unsupported claim with its speaker and round, in the report and on the replay page, where
   the round links to the speech. Before, it only said how many there were. For an older transcript, run
   `agora replay` again.

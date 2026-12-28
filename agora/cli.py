@@ -320,21 +320,35 @@ def replay_cmd(transcript: str, output: Optional[str]) -> None:
 
 
 @cli.command(name="compare")
-@click.argument("first", type=click.Path(exists=True, dir_okay=False))
-@click.argument("second", type=click.Path(exists=True, dir_okay=False))
+@click.argument("first", type=click.Path(exists=True))
+@click.argument("second", type=click.Path(exists=True))
 @click.option(
     "-o", "--output", default=None,
-    help="Where to write the HTML page (default: next to the first transcript, FIRST_vs_SECOND.html).",
+    help="Where to write the HTML page (default: next to FIRST, as FIRST_vs_SECOND.html).",
 )
 @click.option("--any-topic", is_flag=True, help="Compare two debates even when their topics differ.")
 def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool) -> None:
-    """Compare two JSON transcripts of the same topic side by side on one HTML page."""
+    """Compare two debates on the same topic on one HTML page: two JSON transcripts side by side.
+
+    Give two folders instead (each from `agora run --repeat`) to compare two series: an exact test per
+    speaker then says whether their closing stances differ by more than chance.
+    """
+    from pathlib import Path
+
     from rich.markup import escape
 
     from agora.compare import write_comparison
+    from agora.series import headline, notes, result_text, write_series_comparison
 
+    series = None
     try:
-        path, summary = write_comparison(first, second, output, any_topic)
+        if Path(first).is_dir() != Path(second).is_dir():
+            raise ValueError("give two transcripts or two folders, not one of each")
+        if Path(first).is_dir():
+            path, series = write_series_comparison(first, second, output, any_topic)
+            summary = headline(series)
+        else:
+            path, summary = write_comparison(first, second, output, any_topic)
     except ValueError as exc:
         console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
@@ -342,6 +356,11 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool)
         console.print(f"[bold red]Error:[/bold red] a transcript is missing a field the comparison needs: {exc}")
         sys.exit(1)
     console.print(f"  {summary}", highlight=False)
+    if series:
+        for speaker in series["speakers"]:
+            console.print(f"  {escape(speaker['name'])}: {result_text(speaker)}", highlight=False)
+        for note in notes(series):
+            console.print(f"  [dim]{note}[/dim]", highlight=False)
     console.print(f"  [bold green]✓[/bold green] Comparison saved: [underline]{escape(path)}[/underline]")
 
 

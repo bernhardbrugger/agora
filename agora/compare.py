@@ -137,6 +137,16 @@ def _consensus_cell(held: bool, percent: Optional[int]) -> str:
     return f'{percent}%<div class="bar"><span style="width:{percent}%"></span></div>'
 
 
+def _table(head: list[str], rows: list[list[str]]) -> str:
+    """One table that scrolls inside the page. Cells are HTML: the caller escapes."""
+    return "\n".join([
+        '<div class="scroll"><table><thead><tr>' + "".join(f'<th scope="col">{h}</th>' for h in head)
+        + "</tr></thead><tbody>",
+        *("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows),
+        "</tbody></table></div>",
+    ])
+
+
 def render_comparison(a: dict, b: dict) -> str:
     """Return the comparison page for two transcripts as one HTML string."""
     e = escape  # quote=True by default: safe in text and in attribute values
@@ -149,12 +159,7 @@ def render_comparison(a: dict, b: dict) -> str:
             f'<div class="turn"><h3>B</h3>{right}</div></div>')
 
     def table(head: list[str], rows: list[list[str]]) -> None:
-        """Cells are HTML: the caller escapes."""
-        add('<div class="scroll"><table><thead><tr>' + "".join(f'<th scope="col">{h}</th>' for h in head)
-            + "</tr></thead><tbody>")
-        for row in rows:
-            add("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>")
-        add("</tbody></table></div>")
+        add(_table(head, rows))
 
     add("<!doctype html>")
     add('<html lang="en"><head><meta charset="utf-8">')

@@ -13,7 +13,7 @@ from pathlib import Path
 from statistics import median
 from typing import Optional
 
-from agora.compare import _COMPARE_CSS, _topic_key
+from agora.compare import _COMPARE_CSS, _table, _topic_key
 from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.scorecard import build_scorecard, latest_cruxes
 
@@ -165,12 +165,7 @@ def render_spread(transcripts: list[dict], labels: list[str]) -> str:
     add = out.append
 
     def table(head: list[str], rows: list[list[str]]) -> None:
-        """Cells are HTML: the caller escapes."""
-        add('<div class="scroll"><table><thead><tr>' + "".join(f'<th scope="col">{h}</th>' for h in head)
-            + "</tr></thead><tbody>")
-        for row in rows:
-            add("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>")
-        add("</tbody></table></div>")
+        add(_table(head, rows))
 
     add("<!doctype html>")
     add('<html lang="en"><head><meta charset="utf-8">')

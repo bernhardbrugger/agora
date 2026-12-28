@@ -33,6 +33,7 @@ than 3.9. On Windows, set `PYTHONIOENCODING=utf-8` when piping the output.
 | `agora/replay.py` | `agora replay`: transcript -> one static HTML page; every string escaped (model output is untrusted), a CSP that blocks all network loads, no external scripts, fonts or images |
 | `agora/compare.py` | `agora compare`: two transcripts of one topic -> one static HTML page, computed without a model; same CSP and escaping as a replay |
 | `agora/spread.py` | `agora spread`: several transcripts of one setup -> one static HTML page with closing-stance counts and the consensus range; same CSP and escaping as a replay |
+| `agora/series.py` | `agora compare` with two folders: closing stances of two series per speaker, Fisher's exact test with Holm's correction, one static HTML page; same CSP and escaping as a replay |
 | `agora/repeat.py` | `agora run --repeat N`: the series behind a spread page and `model_calls`, the number shown before it starts (change it together with the loop in `debate.py`) |
 | `agora/scorecard.py` | the scorecard of the report and the replay page (stance shifts, repeated sentences, cited sources, the list of unsupported claims, steelman and crux lines), computed from the transcript without a model |
 | `agora/transcript.py` | the JSON transcript written next to the report; schema in `docs/transcript.schema.json` (change both together, raise `schema_version` when a reader would break) |
