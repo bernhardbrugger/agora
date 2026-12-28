@@ -142,6 +142,8 @@ reconstructed from the git history.
   `--provider gemini` failed without `--model`. `flash` now means `gemini-3.8-flash` (stable) and `pro` means
   `gemini-3.1-pro-preview` (Google lists no stable Pro model). The `thinking` alias is gone: its ID
   `gemini-2.0-flash-thinking` is not on Google's model or deprecation pages. Checked on those pages, not live.
+- On a phone the replay page scrolled sideways as a whole, because the scorecard table is wider than the screen. The
+  tables that grow with the debate now scroll inside the page. Run `agora replay` again for an older transcript.
 - A moderator intervention with square brackets lost them in the terminal (`[source: City budget]` was not shown), and
   one with something like `[/b]` stopped the running debate with an error. The text is now printed as it was written.
 - The scorecard counted some claims wrongly as unsupported and missed others. A citation after the full stop

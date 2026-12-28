@@ -22,7 +22,6 @@ _COMPARE_CSS = """
 main{max-width:1080px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
 .pair>.turn{margin:0;min-width:0}
-.scroll{overflow-x:auto}
 th,td{text-align:left;vertical-align:top}
 td{overflow-wrap:anywhere;min-width:5.5em}
 .chip{display:inline-block;margin:1px;padding:0 .45em;border-radius:3px;border:1px solid var(--none);white-space:nowrap}

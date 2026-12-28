@@ -321,3 +321,13 @@ def test_scorecard_shows_the_crux_column_and_the_latest_crux_escaped():
     assert "2 of 3 turn(s) named" in cruxes
     assert cruxes.count("<li>") == 1 and "(round 3)" in cruxes and "buses" not in cruxes
     assert "<script" not in cruxes and "Would &lt;script&gt;" in cruxes
+
+
+def test_wide_tables_scroll_inside_the_page():
+    # nine scorecard columns, or one column per round, are wider than a phone
+    page = render_replay(_transcript())
+    assert ".scroll{overflow-x:auto}" in page
+    for heading in ("Positions", "Scorecard"):
+        section = page.split(f"<h2>{heading}</h2>", 1)[1].split("<h2>", 1)[0]
+        assert section.count('<div class="scroll"><table>') == section.count("<table>") == 1
+        assert "</table></div>" in section

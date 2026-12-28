@@ -43,6 +43,7 @@ h2{font-size:1.25rem;margin:2.2em 0 .6em;border-bottom:1px solid var(--line);pad
 table{border-collapse:collapse;width:100%;font-size:.88rem}
 th,td{padding:4px 6px;text-align:center;border-bottom:1px solid var(--line)}
 th:first-child,td:first-child{text-align:left}
+.scroll{overflow-x:auto}
 .cell{display:inline-block;width:1.4em;height:1.4em;border-radius:3px;background:var(--none);text-decoration:none}
 .cell.for{background:var(--for)}.cell.against{background:var(--against)}
 .bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
@@ -108,7 +109,7 @@ def render_replay(t: dict) -> str:
 
     # ── position timeline: one row per agent, one cell per round ─────────
     add("<h2>Positions</h2>")
-    add("<table><thead><tr><th>Agent</th>")
+    add('<div class="scroll"><table><thead><tr><th>Agent</th>')
     for r in rounds:
         add(f'<th><a href="#round-{int(r["number"])}">R{int(r["number"])}</a></th>')
     add("</tr></thead><tbody>")
@@ -126,7 +127,7 @@ def render_replay(t: dict) -> str:
                 f'href="#r{int(r["number"])}-t{turn_idx}" title="{e(label)}" aria-label="{e(label)}"></a></td>'
             )
         add("</tr>")
-    add("</tbody></table>")
+    add("</tbody></table></div>")
     add('<p class="meta">Green: for · red: against · grey: no position or undecided (from each speech\'s POSITION: line).</p>')
 
     # ── consensus per round ─────────────────────────────────────────────
@@ -149,7 +150,8 @@ def render_replay(t: dict) -> str:
     add("<h2>Scorecard</h2>")
     add('<p class="meta">Computed from the transcript, no model involved. It scores the debate, not the truth of the topic.</p>')
     add(
-        "<table><thead><tr><th>Agent</th><th>Stance by round</th><th>Shifts</th><th>Moved</th><th>Repeats</th>"
+        '<div class="scroll"><table><thead><tr><th>Agent</th>'
+        "<th>Stance by round</th><th>Shifts</th><th>Moved</th><th>Repeats</th>"
         "<th>Sources</th><th>Unsupported</th><th>Steelman</th><th>Crux</th></tr></thead><tbody>"
     )
     for a in card["agents"]:
@@ -160,7 +162,7 @@ def render_replay(t: dict) -> str:
             f"<td>{e(moved)}</td><td>{int(a['repeats'])}</td><td>{len(a['sources'])}</td>"
             f"<td>{int(a['unsupported'])}</td><td>{e(steelman_cell(a))}</td><td>{e(crux_cell(a))}</td></tr>"
         )
-    add("</tbody></table>")
+    add("</tbody></table></div>")
     moved_names = ", ".join(card["moved"]) or "nobody"
     add(f'<p class="meta">Changed position: {e(moved_names)}. Repeated arguments: {int(card["repeats"])} sentence(s) '
         f"restated a speaker's own earlier sentence (at least {REPEAT_OVERLAP:.0%} the same words). "
