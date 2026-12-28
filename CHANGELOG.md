@@ -138,6 +138,8 @@ reconstructed from the git history.
   `--provider gemini` failed without `--model`. `flash` now means `gemini-3.8-flash` (stable) and `pro` means
   `gemini-3.1-pro-preview` (Google lists no stable Pro model). The `thinking` alias is gone: its ID
   `gemini-2.0-flash-thinking` is not on Google's model or deprecation pages. Checked on those pages, not live.
+- A moderator intervention with square brackets lost them in the terminal (`[source: City budget]` was not shown), and
+  one with something like `[/b]` stopped the running debate with an error. The text is now printed as it was written.
 - The scorecard counted some claims wrongly as unsupported and missed others. A citation after the full stop
   (`Costs fell 40%. [source: City budget]`) and one with a full stop inside (`[source: U.S. Census]`) now count for
   their claim, and in a list one cited item no longer covers the items without a source. Numbers in the scorecard of

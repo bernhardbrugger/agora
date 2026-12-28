@@ -27,3 +27,11 @@ def test_meter_band_and_bar_follow_the_rounded_percent(monkeypatch):
     # 0.799 rounds to 80%: the label and the bar must agree with the printed number
     text = _meter(monkeypatch, 0.799)
     assert "█" * 40 + "░" * 10 + " 80% — High Consensus" in text
+
+
+def test_a_moderator_text_with_square_brackets_is_printed_in_full(monkeypatch):
+    # rich reads "[source: ...]" as a style tag and drops it; "[/b]" without an opening tag even raises
+    out = io.StringIO()
+    monkeypatch.setattr(renderer, "console", Console(file=out, width=120, color_system=None))
+    renderer.print_moderator_intervention("Ana, where is [source: City budget] from? [/b]", 2)
+    assert "Ana, where is [source: City budget] from? [/b]" in out.getvalue()

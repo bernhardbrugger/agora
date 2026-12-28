@@ -182,7 +182,7 @@ def print_moderator_intervention(prompt: str, round_num: int) -> None:
     """Display a moderator intervention before a round begins."""
     console.print()
     console.print(Panel(
-        f"[italic]{prompt}[/italic]",
+        f"[italic]{escape(prompt)}[/italic]",
         title=f"[bold bright_yellow]🏛️  Moderator Intervention — Round {round_num}[/bold bright_yellow]",
         border_style="bright_yellow",
         padding=(1, 2),
