@@ -19,7 +19,8 @@ good argument or by a bad one.
   in millions or billions, a multiple) or lean on a study, survey, report or
   statistic, with no ``[source: ...]`` in the same sentence or right after it.
   Every list item stands for itself. This is a word pattern, not fact checking:
-  a claim phrased without such words is missed.
+  a claim phrased without such words is missed. The report and the replay page
+  quote each one with its speaker and round.
 * **Steelman** counts the turns from round 2 on in which a speaker stated the
   best argument of the other side in a ``STEELMAN:`` line, out of the turns
   where one was asked for. agora checks that the line is there, not how good
@@ -53,6 +54,7 @@ _CLAIM = re.compile(
 )
 # a new paragraph or list item starts a new claim even when the text before it has no full stop
 _BLOCK_SPLIT = re.compile(r"\n[ \t]*\n|\n(?=[ \t]*(?:[-*+•]|\d+[.)])[ \t])")
+_LIST_MARK = re.compile(r"^(?:[-*+•]|\d+[.)])[ \t]+")
 # while sentences are split a citation is "\0<index>\0", so "[source: U.S. Census]" is not cut at its full stops
 _HELD = re.compile("\0(\\d+)\0")
 _LEADING_CITATIONS = re.compile("(?:[(\\s]*\0\\d+\0[),;.\\s]*)+")
@@ -142,7 +144,7 @@ def unsupported_claims(text: str) -> list[str]:
     open_claims: list[str] = []
     for block in _BLOCK_SPLIT.split(masked):
         follows_claim = False
-        for sentence in _SENTENCE_SPLIT.split(block.strip()):
+        for sentence in _SENTENCE_SPLIT.split(_LIST_MARK.sub("", block.strip())):
             leading = _LEADING_CITATIONS.match(sentence)
             if leading and follows_claim:
                 open_claims.pop()
@@ -175,6 +177,7 @@ def _overlap(a: frozenset[str], b: frozenset[str]) -> float:
 def _row(name: str) -> dict:
     return {
         "name": name, "stances": [], "shifts": 0, "repeats": 0, "sources": [], "unsupported": 0,
+        "unsupported_claims": [],
         "steelman_due": 0, "steelmen": [], "crux_due": 0, "cruxes": [],
     }
 
@@ -185,7 +188,7 @@ def build_scorecard(transcript: dict) -> dict:
     said: dict[str, list[frozenset[str]]] = {name: [] for name in rows}
 
     for rnd in transcript.get("rounds", []):
-        for turn in rnd.get("turns", []):
+        for index, turn in enumerate(rnd.get("turns", [])):
             name = turn["agent"]
             row = rows.setdefault(name, _row(name))
             earlier = said.setdefault(name, [])
@@ -195,7 +198,12 @@ def build_scorecard(transcript: dict) -> dict:
             earlier.extend(sentences)
             text = turn.get("text", "")
             row["sources"] += [c for c in sources(text) if c not in row["sources"]]
-            row["unsupported"] += unsupported(text)
+            claims = [
+                {"agent": name, "round": rnd.get("number", 1), "turn": index, "text": claim}
+                for claim in unsupported_claims(text)
+            ]
+            row["unsupported"] += len(claims)
+            row["unsupported_claims"] += claims
             if rnd.get("number", 1) > 1:
                 row["steelman_due"] += 1
                 said_steelman = steelman(text)
@@ -253,6 +261,12 @@ def latest_cruxes(scorecard: dict) -> list[tuple[str, dict]]:
     return [(a["name"], a["cruxes"][-1]) for a in scorecard["agents"] if a["cruxes"]]
 
 
+def claims_in_order(scorecard: dict) -> list[dict]:
+    """Every unsupported claim (``agent``, ``round``, ``turn``, ``text``) in the order they were said."""
+    claims = [c for a in scorecard["agents"] for c in a["unsupported_claims"]]
+    return sorted(claims, key=lambda c: (c["round"], c["turn"]))
+
+
 def scorecard_markdown(scorecard: dict) -> str:
     """The scorecard as a Markdown section for the report."""
     lines = [
@@ -282,6 +296,12 @@ def scorecard_markdown(scorecard: dict) -> str:
         f"**Unsupported claims:** {scorecard['unsupported']} sentence(s) gave a figure or leaned on a study, "
         "survey or statistic without a `[source: ...]` (a word pattern, not a fact check)."
     )
+    claims = claims_in_order(scorecard)
+    if claims:
+        lines += ["", "### Unsupported claims", ""]
+        lines.append("Ask for a source before you rely on one of these. Unsupported does not mean wrong.")
+        lines.append("")
+        lines += [f"- **{c['agent']}** (round {c['round']}): {c['text']}" for c in claims]
     cited = [(a["name"], c) for a in scorecard["agents"] for c in a["sources"]]
     lines += ["", "### Evidence", ""]
     if cited:

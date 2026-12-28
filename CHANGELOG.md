@@ -7,6 +7,9 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Added
+- The scorecard quotes every unsupported claim with its speaker and round, in the report and on the replay page, where
+  the round links to the speech. Before, it only said how many there were. For an older transcript, run
+  `agora replay` again.
 - `agora run --repeat N`: the same debate N times (2 to 50), to see how much of the result is chance. It prints the
   number of model calls and asks before the first paid one (`--yes` skips every such question). Reports and transcripts
   go to their own folder; when a run fails or is stopped, the finished ones are kept and no further call is made.

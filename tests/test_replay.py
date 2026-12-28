@@ -226,10 +226,24 @@ def test_scorecard_shows_sources_and_unsupported_claims_like_the_report():
     row = re.search(r"<tr><td>Bo</td>(?:<td>.*?</td>){4}<td>(\d+)</td><td>(\d+)</td><td>.*?</td></tr>", section)
     assert row and row.groups() == ("2", "1")  # two sources cited, the study sentence has none
     assert "Unsupported claims: 1 sentence(s)" in section
+    assert '<strong>Bo</strong> (<a href="#r1-t0">round 1</a>): A study found that most trips are short.</li>' in section
     evidence = section.split("<h3>Evidence</h3>", 1)[1]
     assert evidence.count("<li>") == 2
     assert "<script" not in evidence and "Vision Zero report &lt;script&gt;" in evidence
     assert "<a " not in evidence and "https://example.org/costs" in evidence  # a cited URL is text, never a link
+
+
+def test_unsupported_claims_are_escaped_and_link_to_their_speech():
+    t = _transcript(history=[
+        {"round": 1, "phase": "opening", "agent": "Al", "text": "No figures here.\nPOSITION: I support it."},
+        {"round": 1, "phase": "opening", "agent": "Bo", "text": f"Costs fell 40% {EVIL}.\nPOSITION: I support it."},
+    ], agent_configs=[{"name": "Al"}, {"name": "Bo"}], consensus_scores=[0.5], interventions={})
+    page = render_replay(t)
+    claims = page.split("<h3>Unsupported claims</h3>", 1)[1].split("<h3>", 1)[0]
+    assert claims.count("<li>") == 1
+    assert "<script" not in claims and "Costs fell 40% &lt;script&gt;" in claims
+    target = re.search(r'href="#([^"]+)"', claims).group(1)
+    assert f'<article class="turn" id="{target}"><h3>Bo</h3>' in page
 
 
 def test_scorecard_counts_repeats_and_names_nobody_when_nobody_moved():

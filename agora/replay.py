@@ -15,6 +15,7 @@ from agora.agent import PHASE_LABELS
 from agora.scorecard import (
     REPEAT_OVERLAP,
     build_scorecard,
+    claims_in_order,
     crux_cell,
     latest_cruxes,
     steelman_cell,
@@ -164,6 +165,15 @@ def render_replay(t: dict) -> str:
         f"restated a speaker's own earlier sentence (at least {REPEAT_OVERLAP:.0%} the same words). "
         f"Unsupported claims: {int(card['unsupported'])} sentence(s) gave a figure or leaned on a study, survey or "
         "statistic without a [source: ...] (a word pattern, not a fact check).</p>")
+    claims = claims_in_order(card)
+    if claims:
+        add("<h3>Unsupported claims</h3>")
+        add('<p class="meta">Ask for a source before you rely on one of these. Unsupported does not mean wrong. '
+            "The round links to the speech.</p>")
+        add("<ul>" + "".join(
+            f'<li><strong>{e(c["agent"])}</strong> (<a href="#r{int(c["round"])}-t{int(c["turn"])}">'
+            f"round {int(c['round'])}</a>): {e(c['text'])}</li>" for c in claims
+        ) + "</ul>")
     cited = [(a["name"], c) for a in card["agents"] for c in a["sources"]]
     add("<h3>Evidence</h3>")
     if cited:

@@ -8,6 +8,7 @@ from click.testing import CliRunner
 from agora.cli import cli
 from agora.scorecard import (
     build_scorecard,
+    claims_in_order,
     crux,
     scorecard_markdown,
     sources,
@@ -140,8 +141,8 @@ def test_plain_sentences_are_not_claims(sentence):
     # full stops inside a citation do not cut the sentence in two
     ("Costs fell 40% [source: U.S. Dept. of Energy].", []),
     # list items stand for themselves, with or without a full stop
-    ("- Costs fell 40%\n- Fares rose 50%\n- Trips grew 3 times [source: A]", ["- Costs fell 40%", "- Fares rose 50%"]),
-    ("1. Costs fell 40%\n   overall [source: A]\n2) Fares rose 50%", ["2) Fares rose 50%"]),
+    ("- Costs fell 40%\n- Fares rose 50%\n- Trips grew 3 times [source: A]", ["Costs fell 40%", "Fares rose 50%"]),
+    ("1. Costs fell 40%\n   overall [source: A]\n2) Fares rose 50%", ["Fares rose 50%"]),
     ("Costs fell 40%\n\nWe differ [source: A]", ["Costs fell 40%"]),
     # a wrapped line is one sentence, an ordinary citation at the start still counts
     ("Costs fell by\n40% overall.", ["Costs fell by 40% overall."]),
@@ -182,6 +183,33 @@ def test_scorecard_counts_sources_and_unsupported_claims_per_speaker():
     assert "**Unsupported claims:** 1 sentence(s)" in md
     assert "### Evidence" in md and "- **Ben:** City budget 2025" in md
     assert "agora did not open or check them" in md
+
+
+def test_the_report_quotes_every_unsupported_claim_with_speaker_and_round():
+    t = _transcript()
+    t["rounds"][0]["turns"][1]["text"] = "Fares rose 50%. A study found\nmore.\n\nPOSITION: I oppose it."
+    t["rounds"][1]["turns"][0]["text"] = "- Trips fell 20% [source: A]\n- Costs fell 40%\n\nPOSITION: I oppose it."
+    t["rounds"][2]["turns"][1]["text"] = "Trips grew 3 times. POSITION: I oppose it."
+    sc = build_scorecard(t)
+    # in the order they were said, not grouped by speaker
+    assert [(c["agent"], c["round"], c["turn"], c["text"]) for c in claims_in_order(sc)] == [
+        ("Ben", 1, 1, "Fares rose 50%."),
+        ("Ben", 1, 1, "A study found more."),
+        ("Ana", 2, 0, "Costs fell 40%"),
+        ("Ben", 3, 1, "Trips grew 3 times."),
+    ]
+    section = scorecard_markdown(sc).split("### Unsupported claims", 1)[1].split("###", 1)[0]
+    assert "Unsupported does not mean wrong." in section
+    assert [line for line in section.splitlines() if line.startswith("- ")] == [
+        "- **Ben** (round 1): Fares rose 50%.",
+        "- **Ben** (round 1): A study found more.",
+        "- **Ana** (round 2): Costs fell 40%",
+        "- **Ben** (round 3): Trips grew 3 times.",
+    ]
+
+
+def test_no_list_without_an_unsupported_claim():
+    assert "### Unsupported claims" not in scorecard_markdown(build_scorecard(_transcript()))
 
 
 @pytest.fixture(autouse=True)

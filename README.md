@@ -284,7 +284,16 @@ Every speaker is told to cite figures, studies and statistics inline as `[source
 and to call a number its own estimate when it has none. **Sources** counts the distinct citations a speaker gave, and
 the Evidence list names them. **Unsupported** counts sentences that state a percentage, an amount in millions or
 billions or a multiple, or lean on a study, survey, report or statistic, without a citation in the same sentence or
-right after it; in a list, every item needs its own.
+right after it; in a list, every item needs its own. An "Unsupported claims" list quotes them in the order they were
+said, so you know what to look up first (output for a short hand-written transcript):
+
+```text
+- **Ben** (round 1): Fares rose 50% in two years.
+- **Ana** (round 2): A recent study found the opposite.
+```
+
+Unsupported does not mean wrong. The list is left out when there is nothing to quote; on the replay page each round
+links to the speech.
 agora does not open or check a cited source, and a model can invent one: treat the list as "what was claimed", not
 "what is true". The replay page shows the same Sources and Unsupported columns and the Evidence list, each cited
 source as plain text (a cited URL is never turned into a link).
