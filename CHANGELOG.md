@@ -6,6 +6,10 @@ reconstructed from the git history.
 
 ## [Unreleased]
 
+### Changed
+- The page of `agora compare FOLDER FOLDER` fits a phone: below 640 px each row wraps, with series A and B side by side
+  under the speaker, instead of a table that hides B until it is scrolled sideways. Wider screens look as before.
+
 ### Added
 - `agora compare FOLDER FOLDER` shows per speaker what came back in both series when the moderator asked for sources
   (`--ask-sources`): sourced, withdrawn or left open, on the page and in the terminal. The counts are not tested. When

@@ -16,7 +16,7 @@ from math import comb
 from pathlib import Path
 from typing import Optional
 
-from agora.compare import _COMPARE_CSS, _table, _topic_key
+from agora.compare import _COMPARE_CSS, _topic_key
 from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.spread import (
     _SPREAD_CSS, NO_POSITION, OUTCOMES_MEAN, STANCES, _range, _requests_row, _setup, _split, build_spread,
@@ -28,6 +28,29 @@ MAX_RUNS = 50  # the most `agora run --repeat` takes
 
 DIFFERENT, UNCLEAR, TOO_FEW, ABSENT = "different", "could be chance", "too few runs", "not in both series"
 NO_SCORE = "not tested, a series has no score"
+
+# On a narrow screen a row wraps instead of running out of view: A and B stand side by side below the speaker,
+# and a cell whose column head is no longer above it shows the head itself (``data-label``).
+_SERIES_CSS = """
+@media (max-width:640px){
+.wrap{position:relative}
+.wrap table,.wrap thead,.wrap tbody{display:block}
+.wrap thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.wrap tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;padding:8px 0;border-bottom:1px solid var(--line)}
+.wrap td{min-width:0;padding:0;border:0}
+.wrap td:empty{display:none}
+.wrap .split,.wrap .range{min-width:0}
+.stances td:nth-child(n+3)::before,.setup td:nth-child(2)::before,.setup td:nth-child(3)::before,
+.scores td:nth-child(n+2)::before,.requests td:nth-child(n+4)::before{content:attr(data-label);display:block;color:var(--muted);font-size:.8rem}
+.setup td:nth-child(2){grid-area:2/1}.setup td:nth-child(3){grid-area:2/2}.setup td:nth-child(4){grid-area:1/2}
+.scores tr{grid-template-columns:1.2em repeat(4,minmax(0,1fr))}
+.scores td:last-child{grid-column:2/-1}
+.requests tr{grid-template-columns:1.2em minmax(0,1fr) minmax(0,1fr)}
+.requests td:first-child{grid-column:1/-1}
+.requests td:nth-child(3){grid-column:2/-1}
+.requests td:nth-child(4){grid-column:2}
+}
+"""
 
 
 def exact_p(a: list[int], b: list[int]) -> float:
@@ -372,6 +395,19 @@ def result_text(row: dict) -> str:
     return row["result"] if row["p"] is None else f"{row['result']}, {p_text(row['p'])}"
 
 
+def _wrapping_table(kind: str, head: list[str], rows: list[list[str]]) -> str:
+    """A table that wraps its rows on a narrow screen, ``kind`` says how. Cells are HTML: the caller escapes."""
+    return "\n".join([
+        f'<div class="scroll wrap {kind}"><table><thead><tr>' + "".join(f'<th scope="col">{h}</th>' for h in head)
+        + "</tr></thead><tbody>",
+        *(
+            "<tr>" + "".join(f'<td data-label="{h}">{cell}</td>' for h, cell in zip(head, row)) + "</tr>"
+            for row in rows
+        ),
+        "</tbody></table></div>",
+    ])
+
+
 def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, str]) -> str:
     """Return the page as one HTML string; ``labels`` name the two series (folder names)."""
     e = escape  # quote=True by default: safe in text and in attribute values
@@ -380,15 +416,15 @@ def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, st
     out: list[str] = []
     add = out.append
 
-    def table(head: list[str], rows: list[list[str]]) -> None:
-        add(_table(head, rows))
+    def table(kind: str, head: list[str], rows: list[list[str]]) -> None:
+        add(_wrapping_table(kind, head, rows))
 
     add("<!doctype html>")
     add('<html lang="en"><head><meta charset="utf-8">')
     add('<meta name="viewport" content="width=device-width, initial-scale=1">')
     add("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">")
     add(f"<title>Two series: {e(first[0]['topic'])}</title>")
-    add(f"<style>{_CSS}{_COMPARE_CSS}{_SPREAD_CSS}</style></head><body><main>")
+    add(f"<style>{_CSS}{_COMPARE_CSS}{_SPREAD_CSS}{_SERIES_CSS}</style></head><body><main>")
 
     add(f"<header><small>agora: two series, {len(a)} and {len(b)} runs</small>")
     add(f"<h1>{e(first[0]['topic'])}</h1>")
@@ -402,7 +438,7 @@ def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, st
     add(f'<p class="note">{e(DISCLAIMER)}</p></header>')
 
     add("<h2>Where each speaker ended</h2>")
-    table(["Speaker", "Result", "A", "B"], [
+    table("stances", ["Speaker", "Result", "A", "B"], [
         [
             e(s["name"]),
             f"<strong>{result_text(s)}</strong>" if s["result"] == DIFFERENT else result_text(s),
@@ -418,7 +454,7 @@ def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, st
     test = c["consensus"]
     result = result_text(test) + (f", higher in {test['higher']}" if test["result"] == DIFFERENT else "")
     add(f"<p>Result: {f'<strong>{result}</strong>' if test['result'] == DIFFERENT else result}</p>")
-    table(["", "Scores", "Lowest", "Median", "Highest", "0 to 100%"], [
+    table("scores", ["", "Scores", "Lowest", "Median", "Highest", "0 to 100%"], [
         [label, str(scored), *([f"{f[k]}%" for k in ("low", "median", "high")] if f else ["-"] * 3), _range(f)]
         for label, scored, f in zip("AB", test["scores"], (s["final"] for s in c["spreads"]))
     ])
@@ -431,7 +467,7 @@ def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, st
     if requests is not None:
         add("<h2>When asked for a source</h2>")
         if requests["speakers"]:
-            table(["Speaker", "Series", "What came back, claims", "Left open per run", "Runs with a request"], [
+            table("requests", ["Speaker", "Series", "What came back, claims", "Left open per run", "Runs with a request"], [
                 [name if label == "A" else "", label, *cells]
                 for s in requests["speakers"]
                 for label, (name, *cells) in zip("AB", map(_requests_row, s["sides"]))
@@ -450,7 +486,7 @@ def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, st
         ]
 
     keys = ("model", "format", "planned rounds", "speakers", "evidence cards", "asked for sources")
-    table(["", "A", "B", ""], [
+    table("setup", ["", "A", "B", ""], [
         ["Series", e(labels[0]), e(labels[1]), ""],
         ["Runs", str(len(a)), str(len(b)), ""],
         *([key.capitalize(), left, right, "<strong>different</strong>" if key in c["between"] else "same"]

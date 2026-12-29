@@ -61,7 +61,7 @@ def _rows(page: str, heading: str) -> list[list[str]]:
     """The body rows of the first table after ``heading``, cells without tags."""
     table = re.search(rf"<h2>{heading}</h2>.*?<tbody>(.*?)</tbody>", page, re.S).group(1)
     return [
-        [re.sub(r"<[^>]+>", "", cell) for cell in re.findall(r"<td>(.*?)</td>", row, re.S)]
+        [re.sub(r"<[^>]+>", "", cell) for cell in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
         for row in re.findall(r"<tr>(.*?)</tr>", table, re.S)
     ]
 

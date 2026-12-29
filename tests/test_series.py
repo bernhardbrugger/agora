@@ -384,6 +384,21 @@ def test_page_shows_counts_result_and_setup():
     assert _rows(unscored, "Final consensus")[0] == ["A", "0", "-", "-", "-", "no score"]
 
 
+def test_every_table_wraps_on_a_phone_and_each_cell_knows_its_column():
+    runs = [_asked([("Ada", None)])] * 2
+    page = render_series_comparison(runs, runs, ("a", "b"))
+    tables = re.findall(r'<div class="([^"]*)"><table>(.*?)</table>', page, re.S)
+    assert [kind for kind, _ in tables] == [f"scroll wrap {k}" for k in ("stances", "scores", "requests", "setup")]
+    assert page.count("<table>") == len(tables)
+    for _, table in tables:
+        heads = re.findall(r"<th [^>]*>(.*?)</th>", table)
+        for row in re.findall(r"<tr>(<td.*?)</tr>", table, re.S):
+            assert re.findall(r'<td data-label="([^"]*)">', row) == heads
+    # the heads are out of sight on a phone, so there and only there the cells show them
+    wide, phone = page.split("<style>")[1].split("</style>")[0].split("\n@media (max-width:640px){\n.wrap", 1)
+    assert "content:attr(data-label)" in phone and "data-label" not in wide
+
+
 def test_model_text_is_escaped_and_nothing_is_loaded():
     evil = _debate(
         [{EVIL: f"{EVIL}\nPOSITION: for {EVIL}"}], (0.5,), topic=EVIL, provider_label=EVIL,
