@@ -13,9 +13,9 @@ from test_spread import AGAINST, EVIL, FOR, VAGUE, _debate, _rows, _save
 
 from agora.cli import cli
 from agora.series import (
-    ABSENT, DIFFERENT, NO_SCORE, TOO_FEW, UNCLEAR, build_series_comparison, chance_to_find, exact_p, headline, holm,
-    notes, p_text, rank_p, render_series_comparison, runs_needed, smallest_p, what_runs_can_show,
-    write_series_comparison,
+    ABSENT, DIFFERENT, LEVEL, MAX_RUNS, NO_SCORE, TOO_FEW, UNCLEAR, _found, build_series_comparison, chance_to_find,
+    exact_p, headline, holm, notes, p_text, rank_p, render_series_comparison, runs_needed, runs_to_find, smallest_p,
+    what_it_takes, what_runs_can_show, write_series_comparison,
 )
 
 
@@ -246,6 +246,37 @@ def test_too_few_runs_are_named_before_they_are_paid_for(speakers, enough):
     said = what_runs_can_show(enough - 1, speakers)
     assert said.startswith(f"{enough - 1} runs are too few") and f"at least {enough} runs in each series" in said
     assert "too few" not in what_runs_can_show(enough, speakers)
+
+
+@pytest.mark.parametrize("runs, tests", [(2, 1), (5, 4), (12, 3), (20, 4), (21, 7)])
+def test_the_pairs_that_count_as_found_are_the_ones_the_exact_test_finds(runs, tests):
+    pairs = product(range(runs + 1), repeat=2)
+    assert sorted(_found(runs, tests)) == [
+        (x, y) for x, y in pairs if exact_p([x, runs - x], [y, runs - y]) * tests < LEVEL
+    ]
+
+
+@pytest.mark.parametrize("tests, runs", [(3, 30), (4, 31), (5, 33), (6, 34), (7, 35), (48, 46)])
+def test_the_runs_to_find_a_shift_are_enough_from_there_on(tests, runs):
+    assert runs_to_find(tests, 0.9, 0.5) == runs
+    assert chance_to_find(runs - 1, tests, 0.9, 0.5) < 0.8
+    assert all(chance_to_find(n, tests, 0.9, 0.5) >= 0.8 for n in range(runs, MAX_RUNS + 1))
+
+
+def test_a_number_of_runs_after_which_the_chance_drops_again_is_not_named():
+    assert chance_to_find(14, 7, 0.9, 0.25) >= 0.8 > chance_to_find(15, 7, 0.9, 0.25)
+    assert runs_to_find(7, 0.9, 0.25) == 16
+
+
+def test_what_it_takes_names_runs_and_calls_or_says_it_is_out_of_reach():
+    assert "at least 80% of cases takes 31 runs in each series, 558 model calls per series." in what_it_takes(3, 18)
+    assert "at most 558 model calls per series" in what_it_takes(3, 18, at_most=True)
+    assert "not possible within 50 runs" in what_it_takes(200, 18)
+
+
+def test_the_most_runs_are_the_ones_the_command_takes():
+    repeat = next(p for p in cli.commands["run"].params if p.name == "repeat")
+    assert repeat.type.max == MAX_RUNS
 
 
 def test_a_missing_position_line_is_an_outcome_of_its_own():

@@ -7,6 +7,8 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Added
+- `agora run --repeat N` also names how many runs per series would find a medium shift of one speaker (90% "for" to 50%)
+  in at least 80% of cases, and the model calls that takes, or says that 50 runs are not enough for the panel.
 - `agora run --repeat N` says before the first call what a comparison with a second series of N runs could find at all:
   how often it would notice a large and a medium shift of one speaker, or that N is too few for any. The numbers come
   from the exact test `agora compare` uses.

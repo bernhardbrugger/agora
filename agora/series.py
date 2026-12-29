@@ -21,6 +21,8 @@ from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.spread import _SPREAD_CSS, NO_POSITION, STANCES, _range, _setup, _split, build_spread, counts_text
 
 LEVEL = 0.05
+GOOD_CHANCE = 0.8  # how often a series should find a shift to be called long enough
+MAX_RUNS = 50  # the most `agora run --repeat` takes
 
 DIFFERENT, UNCLEAR, TOO_FEW, ABSENT = "different", "could be chance", "too few runs", "not in both series"
 NO_SCORE = "not tested, a series has no score"
@@ -97,10 +99,14 @@ def runs_needed(tests: int) -> int:
 @lru_cache(maxsize=None)
 def _found(runs: int, tests: int) -> list[tuple[int, int]]:
     """All pairs "x of ``runs`` for in one series, y in the other" that `compare` calls different, the rest against."""
-    counts = range(runs + 1)
-    return [
-        (x, y) for x in counts for y in counts if exact_p([x, runs - x], [y, runs - y]) * tests < LEVEL
-    ]
+    found = []
+    for total in range(2 * runs + 1):
+        # `exact_p` for every split of the same total at once; asking it pair by pair takes seconds for 50 runs
+        ways = {x: comb(runs, x) * comb(runs, total - x) for x in range(max(0, total - runs), min(total, runs) + 1)}
+        for x, observed in ways.items():
+            if sum(w for w in ways.values() if w <= observed) / comb(2 * runs, total) * tests < LEVEL:
+                found.append((x, total - x))
+    return found
 
 
 def chance_to_find(runs: int, tests: int, before: float, after: float) -> float:
@@ -113,6 +119,31 @@ def chance_to_find(runs: int, tests: int, before: float, after: float) -> float:
         return comb(runs, x) * share**x * (1 - share) ** (runs - x)
 
     return sum(likely(before, x) * likely(after, y) for x, y in _found(runs, tests))
+
+
+def runs_to_find(tests: int, before: float, after: float) -> Optional[int]:
+    """Runs per series from which `chance_to_find` stays at ``GOOD_CHANCE`` or more, None if `MAX_RUNS` are too few.
+
+    Searched from the top, because the chance can drop a little from one number of runs to the next.
+    """
+    enough = None
+    for runs in range(MAX_RUNS, 1, -1):
+        if chance_to_find(runs, tests, before, after) < GOOD_CHANCE:
+            break
+        enough = runs
+    return enough
+
+
+def what_it_takes(speakers: int, calls_each: int, at_most: bool = False) -> str:
+    """Said next to `what_runs_can_show`: the runs that find the medium shift, and their model calls."""
+    runs = runs_to_find(speakers + 1, 0.9, 0.5)
+    shift = f"90% against 50% in at least {GOOD_CHANCE:.0%} of cases"
+    if runs is None:
+        return f"Finding {shift} is not possible within {MAX_RUNS} runs in each series, the most --repeat allows."
+    return (
+        f"Finding {shift} takes {runs} runs in each series, "
+        f"{'at most ' if at_most else ''}{runs * calls_each} model calls per series."
+    )
 
 
 def what_runs_can_show(runs: int, speakers: int) -> str:

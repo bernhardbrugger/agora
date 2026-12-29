@@ -108,6 +108,14 @@ def test_what_the_runs_can_show_is_said_before_the_question(run):
     assert "3 runs are too few" in result.flat and f"With {speakers} speakers" in result.flat
 
 
+def test_the_runs_that_would_be_enough_are_named_before_the_question(run):
+    result = run(Scripted(), "--agents", "3", "--rounds", "2", "--repeat", "3", answer="n\n")
+    said = f"takes 31 runs in each series, {31 * model_calls(3, 2)} model calls per series."
+    assert result.flat.index(said) < result.flat.index("Continue?")
+    result = run(Scripted(), "--agents", "3", "--rounds", "3", "--repeat", "3", "--dynamic", answer="n\n")
+    assert f"at most {31 * model_calls(3, 3)} model calls per series." in result.flat
+
+
 def test_a_dry_run_does_not_ask(run):
     result = run(None, "--rounds", "2", "--repeat", "2", "--dry-run")
     assert result.exit_code == 0, result.output
