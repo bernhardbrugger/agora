@@ -7,6 +7,9 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Added
+- The spread page (`agora spread`, `agora run --repeat N`) counts per speaker what came back when the moderator asked for
+  sources (`--ask-sources`): sourced, withdrawn or left open, and in how many runs. The terminal prints the same. Runs
+  without the switch are left out and named.
 - `agora run --repeat N` also names how many runs per series would find a medium shift of one speaker (90% "for" to 50%)
   in at least 80% of cases, and the model calls that takes, or says that 50 runs are not enough for the panel.
 - `agora run --repeat N` says before the first call what a comparison with a second series of N runs could find at all:

@@ -10,7 +10,15 @@ import pytest
 from click.testing import CliRunner
 
 from agora.cli import cli
-from agora.spread import build_spread, could_still_differ, headline, notes, render_spread, write_spread
+from agora.spread import (
+    build_spread,
+    could_still_differ,
+    headline,
+    notes,
+    render_spread,
+    requests_text,
+    write_spread,
+)
 from agora.transcript import build_transcript, save_transcript
 
 EVIL = '<script>alert("x")</script><img src=x onerror=alert(1)>'
@@ -203,3 +211,94 @@ def test_case_and_the_question_mark_do_not_make_another_topic(tmp_path):
     runs[1]["topic"] = "  ban  CARS"
     path, spread = write_spread(_save(tmp_path, runs))
     assert spread["runs"] == 2 and Path(path).name == "spread.html"
+
+
+def _asked(outcomes, names=("Ada", "Bo"), rounds=None):
+    """A debate with ``--ask-sources``: ``outcomes`` is (speaker, answer or None) per request in round 2."""
+    requests = [
+        {"id": f"C{i}", "agent": name, "round": 1, "text": f"Claim {i} rose 5%."}
+        for i, (name, _) in enumerate(outcomes, 1)
+    ]
+    second = {
+        name: "\n".join([f"CLAIM C{i}: {answer}" for i, (who, answer) in enumerate(outcomes, 1)
+                         if who == name and answer] + [FOR])
+        for name in names
+    }
+    return _debate([{name: FOR for name in names}, second], (0.5, 0.5), source_requests={2: requests})
+
+
+SOURCED, WITHDRAWN = "[source: City report 2024]", "withdrawn, I cannot name it"
+
+
+def test_source_requests_are_counted_per_speaker_over_the_runs():
+    runs = [
+        _asked([("Ada", SOURCED), ("Ada", None), ("Ada", "everybody knows"), ("Bo", WITHDRAWN)]),
+        _asked([("Ada", WITHDRAWN)]),
+        _asked([]),
+    ]
+    requests = build_spread(runs)["source_requests"]
+    assert (requests["runs"], requests["claims"]) == (3, 5)
+    ada, bo = requests["speakers"]
+    assert ada["counts"] == {"sourced": 1, "withdrawn": 1, "open": 2}
+    assert (ada["runs"], ada["runs_asked"], ada["open_per_run"]) == (3, 2, (0, 2))
+    assert requests_text(ada) == "asked about 4 claim(s) in 2 of 3 runs: 1 sourced, 1 withdrawn, 2 left open"
+    page = render_spread(runs, list("abc"))
+    assert _rows(page, "When asked for a source") == [
+        ["Ada", "sourced 1, withdrawn 1, open 2", "0 to 2", "2 of 3"],
+        ["Bo", "withdrawn 1", "0", "1 of 3"],
+    ]
+    assert "did not open or check the sources" in page and "runs asked for sources" not in page
+    bar = page.split("When asked for a source</h2>", 1)[1].split("</tr>", 3)[1]
+    assert re.findall(r'class="(\w+)" style="width:([\d.]+)%', bar) == [
+        ("sourced", "25.00"), ("withdrawn", "25.00"), ("open", "50.00"),
+    ]
+
+
+def test_runs_without_the_switch_are_named_not_counted_as_clean():
+    runs = [_asked([("Ada", None)]), _debate([{"Ada": FOR, "Bo": FOR}] * 2, (0.5, 0.5))]
+    spread = build_spread(runs)
+    ada, bo = spread["source_requests"]["speakers"]
+    assert (ada["runs_asked"], ada["runs"]) == (1, 1)
+    assert requests_text(bo) == "asked about no claim in 1 run(s)"
+    page = render_spread(runs, ["a", "b"])
+    assert "Only 1 of 2 runs asked for sources; the others are not counted here." in page
+    assert _rows(page, "When asked for a source")[1] == ["Bo", "no request", "-", "0 of 1"]
+
+
+def test_a_speaker_only_in_runs_without_the_switch_was_not_asked():
+    runs = [_asked([("Ada", None)], names=("Ada",)), _debate([{"Ada": FOR, "Bo": FOR}] * 2, (0.5, 0.5))]
+    bo = build_spread(runs)["source_requests"]["speakers"][1]
+    assert requests_text(bo) == "in no run that asked for sources"
+    assert _rows(render_spread(runs, ["a", "b"]), "When asked for a source")[1] == ["Bo", "-", "-", "not there"]
+
+
+def test_the_switch_without_any_request_gives_a_sentence_and_no_table():
+    page = render_spread([_asked([]), _asked([])], ["a", "b"])
+    section = page.split("When asked for a source</h2>", 1)[1].split("<h2>", 1)[0]
+    assert "no claim before the last round needed one" in section and "<table>" not in section
+
+
+def test_without_the_switch_the_page_has_no_section_about_requests():
+    assert build_spread(_runs())["source_requests"] is None
+    assert "asked for a source" not in render_spread(_runs(), list("abcd"))
+
+
+def test_a_speaker_name_is_escaped_in_the_request_table():
+    runs = [_asked([(EVIL, None)], names=(EVIL,)) for _ in range(2)]
+    page = render_spread(runs, ["a", "b"])
+    assert "When asked for a source" in page and not re.search(r"<(script|img)\b", page, re.I)
+
+
+def test_cli_prints_what_came_back(tmp_path):
+    def spread(folder, runs):
+        folder.mkdir()
+        result = CliRunner().invoke(cli, ["spread", *_save(folder, runs)])
+        assert result.exit_code == 0, result.output
+        return " ".join(result.output.split())
+
+    said = spread(tmp_path / "a", [_asked([("Ada", SOURCED)]), _asked([("Ada", None)])])
+    assert "Ada: asked about 2 claim(s) in 2 of 2 runs: 1 sourced, 0 withdrawn, 1 left open" in said
+    assert "Bo: asked about no claim in 2 run(s)" in said and "a model can invent one" in said
+    none = spread(tmp_path / "b", [_asked([]), _asked([])])
+    assert "no claim before the last round needed one" in none and "asked about" not in none.replace("not asked about", "")
+    assert "asked for a source" not in spread(tmp_path / "c", _runs())

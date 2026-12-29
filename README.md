@@ -228,6 +228,14 @@ The moderator asked for a source of 3 claim(s): 1 got one, 1 withdrawn, 1 left o
 - **C3, Ben** (round 1): Costs rose 3 billion. **open**
 ```
 
+Together with `--repeat` the spread page counts these outcomes per speaker over all runs, so you see who keeps leaving
+claims open and who did so once. The terminal prints the same numbers (again scripted speakers, 4 runs):
+
+```text
+Ana: asked about 6 claim(s) in 4 of 4 runs: 2 sourced, 0 withdrawn, 4 left open
+Ben: asked about 8 claim(s) in 4 of 4 runs: 2 sourced, 4 withdrawn, 2 left open
+```
+
 ### Consensus Tracking
 
 After every round, Agora calculates a consensus score combining keyword overlap (Jaccard similarity) and position polarity alignment (from the `POSITION:` sentence each agent must include). The meter shows trends across rounds:
@@ -591,6 +599,7 @@ agora compare ./run_a/debate_topic_20261223_120000.json ./run_b/debate_topic_202
 # It also names the runs, and their model calls, that would find a medium shift in at least 80% of cases.
 # All reports, transcripts and spread.html go to their own folder. If a run fails, the finished ones are kept.
 agora run --topic "Topic" --preset neutral --repeat 5
+agora run --topic "Topic" --preset neutral --repeat 5 --ask-sources    # also counts who sourced, withdrew or left claims open
 agora run --topic "Topic" --preset neutral --repeat 5 --dry-run        # free; shows the layout, canned runs never differ
 agora spread ./runs/one.json ./runs/two.json ./runs/three.json         # the same page from transcripts you already have
 
@@ -621,7 +630,7 @@ Agora is a small hobby project. Know what you are getting:
 - **Not on PyPI yet.** Install from the repository: `pip install git+https://github.com/bernhardbrugger/agora` or the clone shown above. The presets ship inside the package (`agora/personas/`); to add your own, use an editable install (`pip install -e .`) and drop the YAML there.
 - **Model aliases are pinned model IDs** (for example `sonnet` → `claude-sonnet-5-5`, `flash` → `gemini-3.8-flash`, `sol` → `gpt-6.2-sol`; the Anthropic and Gemini ones were last checked on 2026-11-26, the OpenAI ones on 2026-11-28). Providers retire models; if an alias fails, pass a current full model ID with `--model`. Gemini runs on the Google Gen AI SDK (`google-genai`); the Gemini path is tested against a fake SDK only, not against the live API.
 - **The scorecard reads words, not meaning.** A stance comes from simple word matching on the `POSITION:` line, and a repeat is word overlap, so a paraphrased argument is not caught. "Unsupported" is a word pattern too: it misses claims phrased without a figure or a study word, and cited sources are listed, never checked. The steelman and crux checks only see whether a `STEELMAN:` or `CRUX:` line is there, not whether it is fair or the real crux.
-- **`--ask-sources` can invite made-up sources.** "Sourced" means the speaker named something in a `CLAIM C1:` line, not that it exists or says what is claimed. The request tells speakers to withdraw rather than invent; whether real models do has not been measured, it was checked with scripted replies only.
+- **`--ask-sources` can invite made-up sources.** "Sourced" means the speaker named something in a `CLAIM C1:` line, not that it exists or says what is claimed. The request tells speakers to withdraw rather than invent; whether real models do has not been measured, it was checked with scripted replies only. The counts on the spread page add up the same lines over the runs; claims of one run depend on each other, so read them as a description, not as a test.
 - **A comparison shows differences, not causes.** `agora compare` matches speakers by exact name and puts two transcripts side by side. Two runs of the same model on the same topic already differ by chance, so one pair does not show that the model, format or evidence made the difference. Use `--repeat` on each side and compare the two folders.
 - **Comparing two series finds large shifts, not small ones.** Closing stances get Fisher's exact test per speaker, the final consensus an exact rank test (Mann-Whitney), all corrected together with Holm's method at the 5% level; the arguments are not compared. With 3 speakers that makes 4 tests, and a complete swing needs at least 5 runs on each side. A speaker who goes from 90% "for" to 10% is found in 87% of cases with 10 runs each, one who goes from 90% to 50% in only 15% (50% with 20 runs, 97% with 50); at least 80% takes 31 runs each. In a simulation with bell-shaped scores, a consensus shift as large as the usual run-to-run spread (one standard deviation) was found in 28% of cases with 10 runs each and 66% with 20. "Could be chance" is therefore not "the same". `agora run --repeat` prints these stance figures for your number of runs and speakers, and the runs and model calls that 80% would take, before the first paid call; they count one speaker as the only difference and leave out the consensus. The consensus score counts stances too, so the two results are not independent. Checked with scripted replies only; no paid series has been compared.
 - **The spread needs many runs to say much.** `agora run --repeat` counts closing stances and the consensus range over repeats of one setup. After 5 identical results another one could still come up in as many as 45% of further runs (95% confidence limit; 26% after 10), and the page says so. It inherits the word matching of the scorecard, and a stable answer is a habit of the model, not a proof. Tested with scripted replies only; no paid series has been run.

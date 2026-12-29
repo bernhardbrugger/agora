@@ -380,7 +380,7 @@ def _print_spread(files: list[str], output: Optional[str]) -> None:
     """Write the spread page and print its numbers; a bad file ends the command with a message."""
     from rich.markup import escape
 
-    from agora.spread import counts_text, headline, notes, write_spread
+    from agora.spread import counts_text, headline, notes, requests_note, requests_text, write_spread
 
     try:
         path, spread = write_spread(files, output)
@@ -393,6 +393,12 @@ def _print_spread(files: list[str], output: Optional[str]) -> None:
     console.print(f"  [bold]{headline(spread)}[/bold]", highlight=False)
     for speaker in spread["speakers"]:
         console.print(f"  {escape(speaker['name'])}: {counts_text(speaker)}", highlight=False)
+    requests = spread["source_requests"]
+    if requests is not None:
+        console.print("  [bold]When asked for a source[/bold]", highlight=False)
+        for speaker in requests["speakers"] if requests["claims"] else []:
+            console.print(f"  {escape(speaker['name'])}: {requests_text(speaker)}", highlight=False)
+        console.print(f"  [dim]{requests_note(requests, spread['runs'])}[/dim]", highlight=False)
     for note in notes(spread):
         console.print(f"  [dim]{note}[/dim]", highlight=False)
     console.print(f"  [bold green]✓[/bold green] Spread saved: [underline]{escape(path)}[/underline]")

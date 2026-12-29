@@ -13,12 +13,14 @@ from pathlib import Path
 from statistics import median
 from typing import Optional
 
+from agora.claims import MAX_PER_SPEAKER
 from agora.compare import _COMPARE_CSS, _table, _topic_key
 from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.scorecard import build_scorecard, latest_cruxes
 
 STANCES = ("for", "against", "neutral")
 NO_POSITION = "no position"
+OUTCOMES = ("sourced", "withdrawn", "open")
 
 _SPREAD_CSS = """
 .range{position:relative;height:10px;min-width:9em;background:var(--line);border-radius:5px;margin-top:4px}
@@ -27,6 +29,8 @@ _SPREAD_CSS = """
 .split{display:flex;height:14px;min-width:9em;border-radius:3px;overflow:hidden;background:var(--line);margin-top:4px}
 .split .for{background:var(--for)}.split .against{background:var(--against)}
 .split .neutral{background:var(--none)}
+.split .sourced{background:var(--accent)}.split .withdrawn{background:var(--muted)}
+.split .open{background:var(--none)}
 .file{white-space:nowrap}
 details{margin:.5em 0}summary{cursor:pointer}
 """
@@ -59,6 +63,35 @@ def _percentages(scores: list[Optional[float]]) -> Optional[dict]:
         "low": round(min(known) * 100), "median": round(median(known) * 100),
         "high": round(max(known) * 100), "scores": len(known),
     }
+
+
+def _source_requests(cards: list[dict], names: list[str]) -> Optional[dict]:
+    """What came back when the moderator asked for sources, per speaker over all runs.
+
+    None when no run had ``--ask-sources``. Runs without the switch are left out: nobody was
+    asked there, which is not the same as having nothing to answer for.
+    """
+    asked = [card for card in cards if card["source_requests"] is not None]
+    if not asked:
+        return None
+    speakers = []
+    for name in names:
+        # one list of outcomes per run the speaker was in
+        per_run = [
+            [r["outcome"] for r in card["source_requests"] if r["agent"] == name]
+            for card in asked if any(a["name"] == name for a in card["agents"])
+        ]
+        said = [outcome for run in per_run for outcome in run]
+        open_each = [run.count("open") for run in per_run if run]
+        speakers.append({
+            "name": name,
+            "runs": len(per_run),
+            "runs_asked": len(open_each),
+            "claims": len(said),
+            "counts": {o: said.count(o) for o in OUTCOMES},
+            "open_per_run": (min(open_each), max(open_each)) if open_each else None,
+        })
+    return {"runs": len(asked), "claims": sum(s["claims"] for s in speakers), "speakers": speakers}
 
 
 def build_spread(transcripts: list[dict]) -> dict:
@@ -97,6 +130,7 @@ def build_spread(transcripts: list[dict]) -> dict:
         "final": _percentages(last),
         "final_each": [None if s is None else round(s * 100) for s in last],
         "cruxes": [dict(latest_cruxes(card)) for card in cards],
+        "source_requests": _source_requests(cards, names),
     }
 
 
@@ -117,6 +151,34 @@ def headline(spread: dict) -> str:
 def counts_text(speaker: dict) -> str:
     """``for 4, against 1``"""
     return ", ".join(f"{stance} {n}" for stance, n in speaker["counts"].items())
+
+
+def requests_text(speaker: dict) -> str:
+    """``asked about 5 claim(s) in 2 of 3 runs: 1 sourced, 1 withdrawn, 3 left open``"""
+    if not speaker["runs"]:
+        return "in no run that asked for sources"
+    if not speaker["claims"]:
+        return f"asked about no claim in {speaker['runs']} run(s)"
+    c = speaker["counts"]
+    return (
+        f"asked about {speaker['claims']} claim(s) in {speaker['runs_asked']} of {speaker['runs']} runs: "
+        f"{c['sourced']} sourced, {c['withdrawn']} withdrawn, {c['open']} left open"
+    )
+
+
+def requests_note(requests: dict, runs: int) -> str:
+    """How to read the counts of the source requests; contains no text from the transcripts."""
+    out = ""
+    if requests["runs"] < runs:
+        out = f"Only {requests['runs']} of {runs} runs asked for sources; the others are not counted here. "
+    if not requests["claims"]:
+        return out + "The moderator was set to ask for missing sources, but no claim before the last round needed one."
+    return out + (
+        "Sourced means the speaker named something, not that it exists: agora did not open or check the sources, "
+        "and a model can invent one. Open means neither a source nor a withdrawal came. Claims of the last round are "
+        f"not asked about, and at most {MAX_PER_SPEAKER} per speaker and round, so the number of requests is not the "
+        "number of unsupported claims."
+    )
 
 
 def notes(spread: dict) -> list[str]:
@@ -144,6 +206,23 @@ def _split(speaker: dict) -> str:
         for s in STANCES if s in speaker["counts"]
     )
     return f'{escape(counts_text(speaker))}<div class="split" aria-hidden="true">{parts}</div>'
+
+
+def _requests_row(speaker: dict) -> list[str]:
+    name = escape(speaker["name"])
+    runs = f"{speaker['runs_asked']} of {speaker['runs']}" if speaker["runs"] else "not there"
+    if not speaker["claims"]:
+        return [name, "no request" if speaker["runs"] else "-", "-", runs]
+    counts, (low, high) = speaker["counts"], speaker["open_per_run"]
+    parts = "".join(
+        f'<span class="{o}" style="width:{100 * counts[o] / speaker["claims"]:.2f}%"></span>'
+        for o in OUTCOMES if counts[o]
+    )
+    said = ", ".join(f"{o} {counts[o]}" for o in OUTCOMES if counts[o])
+    return [
+        name, f'{said}<div class="split" aria-hidden="true">{parts}</div>',
+        str(low) if low == high else f"{low} to {high}", runs,
+    ]
 
 
 def _range(percent: Optional[dict]) -> str:
@@ -207,6 +286,16 @@ def render_spread(transcripts: list[dict], labels: list[str]) -> str:
     table(["", "Runs", "Lowest", "Median", "Highest", "0 to 100%"], rows)
     add('<p class="meta">How close the speeches of a round were, not who is right. The band runs from the lowest to '
         "the highest run, the mark is the median.</p>")
+
+    requests = s["source_requests"]
+    if requests is not None:
+        add("<h2>When asked for a source</h2>")
+        if requests["claims"]:
+            table(
+                ["Speaker", "What came back, claims", "Left open per run", "Runs with a request"],
+                [_requests_row(x) for x in requests["speakers"]],
+            )
+        add(f'<p class="meta">{e(requests_note(requests, n))}</p>')
 
     add("<h2>Every run</h2>")
     table(["Run", *(e(x["name"]) for x in s["speakers"]), "Rounds", "Final consensus", "Transcript"], [
