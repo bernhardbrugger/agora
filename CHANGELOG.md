@@ -7,6 +7,9 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Added
+- `agora compare FOLDER FOLDER` shows per speaker what came back in both series when the moderator asked for sources
+  (`--ask-sources`): sourced, withdrawn or left open, on the page and in the terminal. The counts are not tested. When
+  only one series asked, the page says so instead of showing the other as clean.
 - `agora compare FOLDER FOLDER` says what an unclear result is worth: how often series of this length find a medium shift
   of one speaker (90% "for" to 50%), and how many runs in each series would find it in at least 80% of cases. The figures
   are the ones `agora run --repeat` shows beforehand. For series of unequal length it only names the runs needed.

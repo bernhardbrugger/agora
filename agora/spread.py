@@ -21,6 +21,12 @@ from agora.scorecard import build_scorecard, latest_cruxes
 STANCES = ("for", "against", "neutral")
 NO_POSITION = "no position"
 OUTCOMES = ("sourced", "withdrawn", "open")
+OUTCOMES_MEAN = (
+    "Sourced means the speaker named something, not that it exists: agora did not open or check the sources, "
+    "and a model can invent one. Open means neither a source nor a withdrawal came. Claims of the last round are "
+    f"not asked about, and at most {MAX_PER_SPEAKER} per speaker and round, so the number of requests is not the "
+    "number of unsupported claims."
+)
 
 _SPREAD_CSS = """
 .range{position:relative;height:10px;min-width:9em;background:var(--line);border-radius:5px;margin-top:4px}
@@ -173,12 +179,7 @@ def requests_note(requests: dict, runs: int) -> str:
         out = f"Only {requests['runs']} of {runs} runs asked for sources; the others are not counted here. "
     if not requests["claims"]:
         return out + "The moderator was set to ask for missing sources, but no claim before the last round needed one."
-    return out + (
-        "Sourced means the speaker named something, not that it exists: agora did not open or check the sources, "
-        "and a model can invent one. Open means neither a source nor a withdrawal came. Claims of the last round are "
-        f"not asked about, and at most {MAX_PER_SPEAKER} per speaker and round, so the number of requests is not the "
-        "number of unsupported claims."
-    )
+    return out + OUTCOMES_MEAN
 
 
 def notes(spread: dict) -> list[str]:

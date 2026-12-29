@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
-from test_spread import AGAINST, EVIL, FOR, VAGUE, _debate, _rows, _save
+from test_spread import AGAINST, EVIL, FOR, SOURCED, VAGUE, WITHDRAWN, _asked, _debate, _rows, _save
 
 from agora.cli import cli
 from agora.series import (
     ABSENT, DIFFERENT, LEVEL, MAX_RUNS, NO_SCORE, TOO_FEW, UNCLEAR, _found, build_series_comparison, chance_to_find,
-    exact_p, headline, holm, notes, p_text, rank_p, render_series_comparison, runs_needed, runs_to_find, smallest_p,
+    exact_p, headline, holm, notes, p_text, rank_p, render_series_comparison, requests_note, runs_needed, runs_to_find, smallest_p,
     what_it_takes, what_runs_can_show, write_series_comparison,
 )
 
@@ -399,6 +399,74 @@ def test_model_text_is_escaped_and_nothing_is_loaded():
     assert page.count("Not advice. &lt;script&gt;") == 1
 
 
+ASKED = "When asked for a source"
+
+
+def _requests_section(page: str) -> str:
+    return page.split(f"<h2>{ASKED}</h2>", 1)[1].split("<h2>", 1)[0]
+
+
+def test_what_came_back_stands_side_by_side_per_speaker():
+    a = [_asked([("Ada", SOURCED), ("Ada", None), ("Ada", None), ("Bo", WITHDRAWN)]), _asked([("Ada", None)])]
+    b = [_asked([("Bo", SOURCED)]), _asked([("Bo", None), ("Ada", WITHDRAWN)]), _asked([])]
+    page = render_series_comparison(a, b, ("a", "b"))
+    assert _rows(page, ASKED) == [
+        ["Ada", "A", "sourced 1, open 3", "1 to 2", "2 of 2"],
+        ["", "B", "withdrawn 1", "0", "1 of 3"],
+        ["Bo", "A", "withdrawn 1", "0", "1 of 2"],
+        ["", "B", "sourced 1, open 1", "0 to 1", "2 of 3"],
+    ]
+    section = _requests_section(page)
+    assert "Counted, not tested" in section and "did not open or check the sources" in section
+    assert "are not counted here" not in section and "nothing to compare" not in section
+
+
+def test_a_speaker_of_one_series_only_has_no_requests_in_the_other():
+    page = render_series_comparison(
+        [_asked([("Ada", None)], names=("Ada",))] * 2, [_asked([("Bo", None)], names=("Bo",))] * 2, ("a", "b")
+    )
+    assert _rows(page, ASKED) == [
+        ["Ada", "A", "open 2", "1", "2 of 2"], ["", "B", "-", "-", "not there"],
+        ["Bo", "A", "-", "-", "not there"], ["", "B", "open 2", "1", "2 of 2"],
+    ]
+
+
+@pytest.mark.parametrize("asking, silent", [(0, "B"), (1, "A")])
+def test_when_only_one_series_asked_the_page_says_so_and_compares_nothing(asking, silent):
+    series = [_series(Ada="ff"), _series(Ada="ff")]
+    series[asking] = [_asked([("Ada", None)])] * 2
+    section = _requests_section(render_series_comparison(*series, ("a", "b")))
+    assert f"Series {silent} did not ask for sources, so there is nothing to compare." in section
+    assert "<table>" not in section and "Counted, not tested" not in section
+    assert "no claim before" not in section  # nobody was asked, which is not the same as a clean series
+
+
+def test_series_without_the_switch_have_no_section_about_requests():
+    a = _series(Ada="ff")
+    assert build_series_comparison(a, a)["source_requests"] is None
+    assert ASKED not in render_series_comparison(a, a, ("a", "b"))
+
+
+def test_a_series_in_which_no_claim_needed_a_source_is_named():
+    c = build_series_comparison([_asked([("Ada", None)])] * 2, [_asked([])] * 2)
+    assert requests_note(c) == "In series B no claim before the last round needed a source."
+    assert c["source_requests"]["speakers"] == []
+
+
+def test_runs_that_did_not_ask_are_named_with_their_series():
+    asked = _asked([("Ada", None)])
+    without = _debate([{"Ada": FOR, "Bo": FOR}] * 2, (0.5, 0.5))
+    note = requests_note(build_series_comparison([asked, asked], [asked, without, without]))
+    assert "Only 1 of 3 runs in series B asked for sources; the others are not counted here." in note
+    assert "in series A asked" not in note
+
+
+def test_a_speaker_name_is_escaped_in_the_table_of_requests():
+    runs = [_asked([(EVIL, None)], names=(EVIL,))] * 2
+    section = _requests_section(render_series_comparison(runs, runs, ("a", "b")))
+    assert "&lt;script&gt;" in section and not re.search(r"<(script|img)\b", section, re.I)
+
+
 def _folders(tmp_path, a, b):
     for name, runs in (("one", a), ("two", b)):
         (tmp_path / name).mkdir()
@@ -414,6 +482,24 @@ def test_cli_compares_two_folders_and_ignores_other_files(tmp_path):
     assert "Ada: different, p = 0.016" in result.output
     assert "Final consensus: different, p = 0.048" in result.output
     assert "different, p = 0.016" in (tmp_path / "one_vs_two.html").read_text(encoding="utf-8")
+
+
+def test_cli_prints_what_came_back_in_both_series(tmp_path):
+    def compare(folder, a, b):
+        folder.mkdir()
+        result = CliRunner().invoke(cli, ["compare", *_folders(folder, a, b)])
+        assert result.exit_code == 0, result.output
+        return " ".join(result.output.split())
+
+    asked = [_asked([("Ada", SOURCED)]), _asked([("Ada", None)])]
+    said = compare(tmp_path / "both", asked, [_asked([("Bo", WITHDRAWN)])] * 2)
+    assert "Ada, A: asked about 2 claim(s) in 2 of 2 runs: 1 sourced, 0 withdrawn, 1 left open" in said
+    assert "Ada, B: asked about no claim in 2 run(s)" in said
+    assert "Bo, B: asked about 2 claim(s) in 2 of 2 runs: 0 sourced, 2 withdrawn, 0 left open" in said
+    assert "Counted, not tested" in said
+    one = compare(tmp_path / "one_side", asked, _series(Ada="ff", Bo="ff"))
+    assert "Series B did not ask for sources, so there is nothing to compare." in one and "Ada, A:" not in one
+    assert ASKED not in compare(tmp_path / "none", _series(Ada="ff"), _series(Ada="ff"))
 
 
 @pytest.mark.parametrize("break_it, message", [

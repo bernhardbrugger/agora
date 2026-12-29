@@ -18,7 +18,9 @@ from typing import Optional
 
 from agora.compare import _COMPARE_CSS, _table, _topic_key
 from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
-from agora.spread import _SPREAD_CSS, NO_POSITION, STANCES, _range, _setup, _split, build_spread, counts_text
+from agora.spread import (
+    _SPREAD_CSS, NO_POSITION, OUTCOMES_MEAN, STANCES, _range, _requests_row, _setup, _split, build_spread,
+)
 
 LEVEL = 0.05
 GOOD_CHANCE = 0.8  # how often a series should find a shift to be called long enough
@@ -240,9 +242,49 @@ def build_series_comparison(a: list[dict], b: list[dict]) -> dict:
         "consensus": consensus,
         "tested": len(shared),
         "tests": len(tests),
+        "source_requests": _requests_side_by_side(spreads, [s["name"] for s in speakers]),
         "same_topic": _topic_key(a[0]["topic"]) == _topic_key(b[0]["topic"]),
         "between": [key for key in setups[0] if setups[0][key] != setups[1][key]],
     }
+
+
+def _requests_side_by_side(spreads: list[dict], names: list[str]) -> Optional[dict]:
+    """What came back in each series when the moderator asked for sources; None when neither series asked.
+
+    ``speakers`` stays empty unless both series asked about a claim: with one side only there is nothing to compare.
+    """
+    sides = [spread["source_requests"] for spread in spreads]
+    if sides == [None, None]:
+        return None
+    speakers = []
+    if all(side and side["claims"] for side in sides):
+        by_name = [{s["name"]: s for s in side["speakers"]} for side in sides]
+        absent = {"runs": 0, "claims": 0}
+        speakers = [{"name": n, "sides": [side.get(n, {"name": n, **absent}) for side in by_name]} for n in names]
+    return {
+        "runs": [side["runs"] if side else 0 for side in sides],
+        "claims": [side["claims"] if side else 0 for side in sides],
+        "speakers": speakers,
+    }
+
+
+def requests_note(c: dict) -> str:
+    """How to read what came back in both series; contains no text from the transcripts."""
+    requests, out = c["source_requests"], []
+    for label, runs, claims, spread in zip("AB", requests["runs"], requests["claims"], c["spreads"]):
+        if not runs:
+            out.append(f"Series {label} did not ask for sources, so there is nothing to compare.")
+        elif runs < spread["runs"]:
+            out.append(f"Only {runs} of {spread['runs']} runs in series {label} asked for sources; the others are not counted here.")
+        if runs and not claims:
+            out.append(f"In series {label} no claim before the last round needed a source.")
+    if requests["speakers"]:
+        out.append(
+            "Counted, not tested: claims of one run depend on each other, so a gap between A and B can be chance. "
+            "Compare the shares, the series need not have the same number of requests."
+        )
+        out.append(OUTCOMES_MEAN)
+    return " ".join(out)
 
 
 def headline(c: dict) -> str:
@@ -384,6 +426,17 @@ def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, st
         "test (Mann-Whitney) on the whole percent shown here: it finds scores that are higher in one series, not "
         "scores that only vary more. The score also counts the stances, so a speaker who closes differently can move "
         "it; the two results are not independent evidence.</p>")
+
+    requests = c["source_requests"]
+    if requests is not None:
+        add("<h2>When asked for a source</h2>")
+        if requests["speakers"]:
+            table(["Speaker", "Series", "What came back, claims", "Left open per run", "Runs with a request"], [
+                [name if label == "A" else "", label, *cells]
+                for s in requests["speakers"]
+                for label, (name, *cells) in zip("AB", map(_requests_row, s["sides"]))
+            ])
+        add(f'<p class="meta">{e(requests_note(c))}</p>')
 
     add("<h2>Setup</h2>")
 

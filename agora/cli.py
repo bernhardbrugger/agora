@@ -349,7 +349,8 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool)
     from rich.markup import escape
 
     from agora.compare import write_comparison
-    from agora.series import headline, notes, result_text, write_series_comparison
+    from agora.series import headline, notes, requests_note, result_text, write_series_comparison
+    from agora.spread import requests_text
 
     series = None
     try:
@@ -371,6 +372,12 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool)
         for speaker in series["speakers"]:
             console.print(f"  {escape(speaker['name'])}: {result_text(speaker)}", highlight=False)
         console.print(f"  Final consensus: {result_text(series['consensus'])}", highlight=False)
+        if series["source_requests"]:
+            console.print("  When asked for a source:", highlight=False)
+            for speaker in series["source_requests"]["speakers"]:
+                for label, side in zip("AB", speaker["sides"]):
+                    console.print(f"    {escape(speaker['name'])}, {label}: {requests_text(side)}", highlight=False)
+            console.print(f"  [dim]{requests_note(series)}[/dim]", highlight=False)
         for note in notes(series):
             console.print(f"  [dim]{note}[/dim]", highlight=False)
     console.print(f"  [bold green]✓[/bold green] Comparison saved: [underline]{escape(path)}[/underline]")
