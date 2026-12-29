@@ -279,6 +279,53 @@ def test_the_most_runs_are_the_ones_the_command_takes():
     assert repeat.type.max == MAX_RUNS
 
 
+def _shift_notes(a, b):
+    return [n for n in notes(build_series_comparison(a, b)) if "50% in the other" in n]
+
+
+def test_an_unclear_result_names_the_chance_these_runs_had_and_the_runs_it_takes():
+    same = {"Ada": "f" * 20, "Bo": "f" * 20, "Cy": "f" * 20}
+    note, = _shift_notes(_series([50] * 20, **same), _series([50] * 20, **same))
+    assert "20 runs in each series find a speaker who ends for in 90% of runs" in note and "in 50% of cases" in note
+    assert "at least 80% of cases with 4 test(s), it takes 31 runs in each." in note
+    # the figures `agora run --repeat` gave before the runs were paid for
+    assert "90% against 50% in 50%." in what_runs_can_show(20, 3) and "takes 31 runs" in what_it_takes(3, 1)
+    # without scores there is one test less to correct for
+    note, = _shift_notes(_series(**same), _series(**same))
+    assert "in 55% of cases" in note and "with 3 test(s), it takes 30 runs in each." in note
+
+
+def test_too_few_runs_name_the_runs_a_medium_shift_takes_as_well():
+    note, = _shift_notes(_series(Ada="fff"), _series(Ada="aaa"))
+    assert note.startswith("3 runs in each series find") and "in under 1% of cases" in note
+
+
+def test_the_runs_it_takes_are_named_as_long_as_one_speaker_is_unclear():
+    assert not _shift_notes(_series(Ada="fffff"), _series(Ada="aaaaa"))
+    assert len(_shift_notes(_series(Ada="fffff", Bo="fffff"), _series(Ada="aaaaa", Bo="fffff"))) == 1
+    assert not _shift_notes(_series(Bo="ff"), _series(Cy="aa"))  # nobody is tested
+
+
+def test_series_of_unequal_length_get_no_chance_but_the_runs_it_takes():
+    note, = _shift_notes(_series(Ada="fffff"), _series(Ada="fffffff"))
+    assert "not worked out: that is done for series of equal length only, these have 5 to 7 runs per speaker." in note
+    assert "it takes" in note and "find that in at least 80%" in note
+    # as many debates on both sides, but the speaker was missing in one of them
+    note, = _shift_notes(_series(Ada="fffff", Bo="fffff"), _series(Ada="fffff", Bo="ffff."))
+    assert "these have 4 to 5 runs per speaker" in note
+
+
+def test_the_chance_is_worked_out_up_to_the_most_runs_the_command_takes(monkeypatch):
+    note, = _shift_notes(_series(Ada="f" * MAX_RUNS), _series(Ada="f" * MAX_RUNS))
+    assert note.startswith("50 runs in each series find")
+    longer = _series(Ada="f" * (MAX_RUNS + 1))
+    note, = _shift_notes(longer, longer)
+    assert "not worked out: that is done for up to 50 runs only." in note
+    monkeypatch.setattr("agora.series.runs_to_find", lambda *_: None)
+    note, = _shift_notes(longer, longer)
+    assert note.endswith("even 50 runs in each series are not enough.")
+
+
 def test_a_missing_position_line_is_an_outcome_of_its_own():
     c = build_series_comparison(_series(Ada="fffff"), _series(Ada="-----"))
     assert c["speakers"][0]["result"] == DIFFERENT

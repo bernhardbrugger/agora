@@ -162,6 +162,28 @@ def what_runs_can_show(runs: int, speakers: int) -> str:
     )
 
 
+def _shift_note(c: dict) -> Optional[str]:
+    """What a stance result without a difference is worth: the chance these runs had, and the runs it takes."""
+    tested = [s for s in c["speakers"] if s["p"] is not None]
+    if all(s["result"] == DIFFERENT for s in tested):
+        return None
+    lengths = sorted({side["runs"] for s in tested for side in s["sides"]})
+    shift = "a speaker who ends for in 90% of runs in one series and 50% in the other"
+    if len(lengths) > 1:
+        had = (
+            f"How often these runs would find {shift} is not worked out: that is done for series of equal length only, "
+            f"these have {lengths[0]} to {lengths[-1]} runs per speaker."
+        )
+    elif lengths[0] > MAX_RUNS:
+        had = f"How often these runs would find {shift} is not worked out: that is done for up to {MAX_RUNS} runs only."
+    else:
+        chance = _percent(chance_to_find(lengths[0], c["tests"], 0.9, 0.5))
+        had = f"{lengths[0]} runs in each series find {shift} in {chance} of cases."
+    runs = runs_to_find(c["tests"], 0.9, 0.5)
+    needed = f"even {MAX_RUNS} runs in each series are not enough" if runs is None else f"it takes {runs} runs in each"
+    return f"{had} To find that in at least {GOOD_CHANCE:.0%} of cases with {c['tests']} test(s), {needed}."
+
+
 def _percent(share: float) -> str:
     """``87%``; a chance is never rounded to never or always."""
     return "under 1%" if share < 0.01 else "over 99%" if share > 0.99 else f"{share:.0%}"
@@ -277,6 +299,9 @@ def notes(c: dict) -> list[str]:
             f"stay unproven. {c['tests']} test(s), one per speaker and one for the consensus, need at least "
             f"{runs_needed(c['tests'])} runs in each series, and far more to notice a smaller shift."
         )
+    shift = _shift_note(c)
+    if shift:
+        out.append(shift)
     unscored = [spread["runs"] - scored for spread, scored in zip(c["spreads"], c["consensus"]["scores"])]
     if any(unscored):
         out.append(
