@@ -191,7 +191,7 @@ def print_agent_response_stream(
             print_agent_response(agent.name, text, agent.color, phase)
             return text
         else:
-            alert(f"  [bold red]API Error:[/bold red] {etype}: {emsg}")
+            alert(f"  [bold red]API Error:[/bold red] {etype}: {escape(emsg)}")
             raise SystemExit(1)
 
     return "".join(collected)

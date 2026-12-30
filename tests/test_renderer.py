@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import io
 
+import pytest
+from click.testing import CliRunner
 from rich.console import Console
 
 from agora import renderer
+from agora.cli import cli
+from agora.providers.base import LLMProvider
 
 
 def _meter(monkeypatch, score, history=None):
@@ -35,3 +39,26 @@ def test_a_moderator_text_with_square_brackets_is_printed_in_full(monkeypatch):
     monkeypatch.setattr(renderer, "console", Console(file=out, width=120, color_system=None))
     renderer.print_moderator_intervention("Ana, where is [source: City budget] from? [/b]", 2)
     assert "Ana, where is [source: City budget] from? [/b]" in out.getvalue()
+
+
+@pytest.mark.parametrize("message", ["limit [requests] reached", "unexpected [/b] in the reply"])
+def test_an_error_with_square_brackets_is_shown_as_it_is(monkeypatch, tmp_path, message):
+    class Failing(LLMProvider):
+        display_name = "failing"
+
+        def complete(self, system, messages, max_tokens=1024):
+            raise RuntimeError(message)
+
+        def stream(self, system, messages, max_tokens=1024):
+            raise RuntimeError(message)
+            yield
+
+    monkeypatch.setattr(LLMProvider, "resolve", staticmethod(lambda name, model=None: Failing()))
+    result = CliRunner().invoke(cli, ["run", "--topic", "Ban cars?", "--output", str(tmp_path)])
+    assert result.exit_code == 1
+    assert f"API Error: RuntimeError: {message}" in " ".join(result.output.split())
+
+
+def test_a_wrong_name_with_square_brackets_is_shown_as_it_is():
+    result = CliRunner().invoke(cli, ["run", "--topic", "Ban cars?", "--dry-run", "--preset", "no[/b]"])
+    assert result.exit_code == 1 and "no[/b]" in result.output

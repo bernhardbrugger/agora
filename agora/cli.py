@@ -9,6 +9,7 @@ from typing import Optional
 import click
 from dotenv import load_dotenv
 from rich.console import Console
+from rich.markup import escape
 
 from agora.personas import list_presets, load_preset, make_neutral_agents, parse_agent_spec
 from agora.debate import run_debate
@@ -163,8 +164,6 @@ def run(
     if numbers:
         from pathlib import Path
 
-        from rich.markup import escape
-
         from agora.spread import refuse_a_transcript
         try:
             if repeat < 2:
@@ -183,7 +182,7 @@ def run(
             from agora.mcp_evidence import load_mcp_evidence
             evidence += load_mcp_evidence(mcp_server or "", mcp_calls, first_number=len(evidence) + 1)
     except EvidenceError as exc:
-        renderer.alert(f"[bold red]Error:[/bold red] {exc}")
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
 
     # Validate provider and API key early
@@ -191,13 +190,13 @@ def run(
         from agora.providers.base import LLMProvider
         LLMProvider.resolve(provider, model=model)
     except EnvironmentError as exc:
-        renderer.alert(f"[bold red]Error:[/bold red] {exc}")
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except ValueError as exc:
-        renderer.alert(f"[bold red]Error:[/bold red] {exc}")
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except ImportError as exc:
-        renderer.alert(f"[bold red]Missing dependency:[/bold red] {exc}")
+        renderer.alert(f"[bold red]Missing dependency:[/bold red] {escape(str(exc))}")
         renderer.alert("Install it with: pip install <package>")
         sys.exit(1)
 
@@ -210,7 +209,7 @@ def run(
         try:
             debate_format = load_format(format_id)
         except (FileNotFoundError, FormatError) as exc:
-            renderer.alert(f"[bold red]Error:[/bold red] {exc}")
+            renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
             sys.exit(1)
         if rounds is not None and rounds != len(debate_format["phases"]):
             renderer.alert(
@@ -241,7 +240,7 @@ def run(
         try:
             data = load_preset(preset)
         except FileNotFoundError as exc:
-            renderer.alert(f"[bold red]Error:[/bold red] {exc}")
+            renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
             sys.exit(1)
         agent_configs = data["agents"]
     else:
@@ -299,8 +298,6 @@ def _run_repeated(
 ) -> None:
     """``agora run --repeat``: say what it costs, hold the debates, write the spread page."""
     from pathlib import Path
-
-    from rich.markup import escape
 
     from agora.repeat import model_calls, repeat_debate, repeat_folder
     from agora.series import what_it_takes, what_runs_can_show
@@ -364,10 +361,10 @@ def replay_cmd(transcript: str, output: Optional[str]) -> None:
     try:
         path = write_replay(transcript, output)
     except ValueError as exc:  # the message already names the file
-        console.print(f"[bold red]Error:[/bold red] {exc}")
+        console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except (KeyError, TypeError) as exc:
-        console.print(f"[bold red]Error:[/bold red] {transcript} is missing a field the replay needs: {exc}")
+        console.print(f"[bold red]Error:[/bold red] {escape(transcript)} is missing a field the replay needs: {escape(str(exc))}")
         sys.exit(1)
     console.print(f"  [bold green]✓[/bold green] Replay saved: [underline]{path}[/underline]")
 
@@ -392,8 +389,6 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool,
     """
     from pathlib import Path
 
-    from rich.markup import escape
-
     from agora.compare import write_comparison
     from agora.series import headline, notes, requests_note, result_text, write_series_comparison
     from agora.spread import requests_text
@@ -413,7 +408,7 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool,
         console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except (KeyError, TypeError) as exc:
-        console.print(f"[bold red]Error:[/bold red] a transcript is missing a field the comparison needs: {exc}")
+        console.print(f"[bold red]Error:[/bold red] a transcript is missing a field the comparison needs: {escape(str(exc))}")
         sys.exit(1)
     console.print(f"  {summary}", highlight=False)
     if series:
@@ -435,8 +430,6 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool,
 
 def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str]) -> None:
     """Write the spread page (and the numbers file) and print its numbers; a bad file ends with a message."""
-    from rich.markup import escape
-
     from agora.spread import counts_text, headline, notes, requests_note, requests_text, write_spread
 
     try:
@@ -445,7 +438,7 @@ def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str
         renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except (KeyError, TypeError) as exc:
-        renderer.alert(f"[bold red]Error:[/bold red] a transcript is missing a field the spread needs: {exc}")
+        renderer.alert(f"[bold red]Error:[/bold red] a transcript is missing a field the spread needs: {escape(str(exc))}")
         sys.exit(1)
     renderer.console.print(f"  [bold]{headline(spread)}[/bold]", highlight=False)
     for speaker in spread["speakers"]:

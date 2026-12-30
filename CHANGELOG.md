@@ -7,6 +7,8 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Fixed
+- An API error or a wrong option value with square brackets is shown as it is. Until now `limit [requests] hit` lost the
+  word in brackets, and `[/b]` ended the command with a `MarkupError` instead of the message.
 - `agora run --repeat N` writes the spread page of the finished runs also when a run fails or is stopped with Ctrl+C while
   streaming, which is the default. Until now only `--no-stream` did, and Ctrl+C ended with exit code 0.
 - On Windows, `agora run ... > file` and other redirected or piped output no longer ends with a `UnicodeEncodeError` on the
