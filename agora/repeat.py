@@ -38,13 +38,14 @@ def repeat_debate(
     """Run the debate ``times`` times into ``folder``; return the reports and what stopped it early, if anything.
 
     ``debate`` are the arguments of ``run_debate``. The first error (or Ctrl+C) ends the series: the runs
-    before it are finished and paid for, so they are returned, and no further call is made.
+    before it are finished and paid for, so they are returned, and no further call is made. While streaming, the
+    renderer has already printed the error and raises ``SystemExit`` (code 0 for Ctrl+C); that ends the series, too.
     """
     reports: list[str] = []
     for number in range(1, times + 1):
         announce(number)
         try:
             reports.append(run_debate(output_dir=str(folder), **debate))
-        except (Exception, KeyboardInterrupt) as exc:
+        except (Exception, KeyboardInterrupt, SystemExit) as exc:
             return reports, exc
     return reports, None

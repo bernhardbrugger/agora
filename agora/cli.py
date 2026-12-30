@@ -325,7 +325,12 @@ def _run_repeated(
         for report in reports:
             _write_replay_of(report)
     if stopped is not None:
-        reason = "stopped by you" if isinstance(stopped, KeyboardInterrupt) else f"{type(stopped).__name__}: {stopped}"
+        if isinstance(stopped, KeyboardInterrupt) or (isinstance(stopped, SystemExit) and not stopped.code):
+            reason = "stopped by you"
+        elif isinstance(stopped, SystemExit):
+            reason = "see the error above"
+        else:
+            reason = f"{type(stopped).__name__}: {stopped}"
         console.print(
             f"[bold red]Error:[/bold red] run {len(reports) + 1} of {times} did not finish ({escape(reason)}). "
             f"{len(reports)} finished run(s) are in {escape(str(folder))}."

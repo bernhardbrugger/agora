@@ -7,6 +7,8 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Fixed
+- `agora run --repeat N` writes the spread page of the finished runs also when a run fails or is stopped with Ctrl+C while
+  streaming, which is the default. Until now only `--no-stream` did, and Ctrl+C ended with exit code 0.
 - On Windows, `agora run ... > file` and other redirected or piped output no longer ends with a `UnicodeEncodeError` on the
   first emoji: such output is UTF-8 now, without setting `PYTHONIOENCODING`. An encoding set there is kept, and
   characters it lacks are printed as `?`.

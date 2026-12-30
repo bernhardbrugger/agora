@@ -138,6 +138,25 @@ def test_an_error_keeps_the_finished_runs_and_stops(run, tmp_path, error, said):
     assert "all 2 runs" in (folder / "spread.html").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("error, shown, said", [
+    (RuntimeError("quota used up"), "API Error: RuntimeError: quota used up", "see the error above"),
+    (KeyboardInterrupt(), "Debate interrupted.", "stopped by you"),
+])
+def test_an_error_while_streaming_keeps_the_finished_runs_too(monkeypatch, tmp_path, error, shown, said):
+    fake = Scripted(fail_at=2 * model_calls(2, 2) + 1, error=error)
+    monkeypatch.setattr(LLMProvider, "resolve", staticmethod(lambda name, model=None: fake))
+    result = CliRunner().invoke(cli, [
+        "run", "--topic", "Ban cars?", "--output", str(tmp_path), "--agents", "2", "--rounds", "2",
+        "--repeat", "5", "--yes",
+    ])
+    flat = " ".join(result.output.split())
+    assert result.exit_code == 1
+    assert flat.index(shown) < flat.index(f"run 3 of 5 did not finish ({said})")
+    assert fake.calls == 2 * model_calls(2, 2) + 1
+    (folder,) = tmp_path.iterdir()
+    assert "all 2 runs" in (folder / "spread.html").read_text(encoding="utf-8")
+
+
 def test_one_finished_run_is_no_spread(run, tmp_path):
     result = run(Scripted(fail_at=model_calls(2, 2) + 1), "--agents", "2", "--rounds", "2", "--repeat", "3", "--yes")
     assert result.exit_code == 1
