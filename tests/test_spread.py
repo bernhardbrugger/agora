@@ -157,6 +157,25 @@ def test_page_lists_every_run_and_every_round():
     assert _rows(page, "Where each speaker ended")[0] == ["Ada", "for 4", "in 1 of 4 runs"]
 
 
+def test_every_table_wraps_on_a_phone_and_each_cell_knows_its_column():
+    evil = _asked([(EVIL, None)], names=(EVIL, "Bo"))
+    page = render_spread([evil, evil], ["a.json", "b.json"])
+    tables = re.findall(r'<div class="([^"]*)"><table>(.*?)</table>', page, re.S)
+    kinds = ["closing", "rounds", "asked", "runs"]
+    assert [kind for kind, _ in tables] == [f"scroll wrap {k}" for k in kinds]
+    assert page.count("<table>") == len(tables)
+    for _, table in tables:
+        heads = re.findall(r"<th [^>]*>(.*?)</th>", table)
+        for row in re.findall(r"<tr>(<td.*?)</tr>", table, re.S):
+            assert re.findall(r'<td data-label="([^"]*)">', row) == heads
+    # the heads are out of sight on a phone, so there and only there the cells show them, in every kind of table
+    wide, phone = page.split("<style>")[1].split("</style>")[0].split("\n@media (max-width:640px){\n.wrap", 1)
+    assert "data-label" not in wide
+    labelled = " ".join(line for line in phone.splitlines() if "content:attr(data-label)" in line)
+    assert all(f".{kind} td" in labelled for kind in kinds)
+    assert ".runs .file{white-space:normal}" in phone and ".file{white-space:nowrap}" in wide
+
+
 def test_open_questions_name_the_run_they_come_from():
     runs = _runs()[:2]
     runs[1]["rounds"][0]["turns"][0]["text"] = f"CRUX: Do buses run at night?\n{FOR}"

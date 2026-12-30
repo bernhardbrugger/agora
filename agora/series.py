@@ -19,7 +19,8 @@ from typing import Optional
 from agora.compare import _COMPARE_CSS, _topic_key
 from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.spread import (
-    _SPREAD_CSS, NO_POSITION, OUTCOMES_MEAN, STANCES, _range, _requests_row, _setup, _split, build_spread,
+    _SPREAD_CSS, NO_POSITION, OUTCOMES_MEAN, STANCES, _phone_css, _range, _requests_row, _setup, _split,
+    _wrapping_table, build_spread,
 )
 
 LEVEL = 0.05
@@ -29,19 +30,13 @@ MAX_RUNS = 50  # the most `agora run --repeat` takes
 DIFFERENT, UNCLEAR, TOO_FEW, ABSENT = "different", "could be chance", "too few runs", "not in both series"
 NO_SCORE = "not tested, a series has no score"
 
-# On a narrow screen a row wraps instead of running out of view: A and B stand side by side below the speaker,
-# and a cell whose column head is no longer above it shows the head itself (``data-label``).
-_SERIES_CSS = """
-@media (max-width:640px){
-.wrap{position:relative}
-.wrap table,.wrap thead,.wrap tbody{display:block}
-.wrap thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.wrap tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;padding:8px 0;border-bottom:1px solid var(--line)}
-.wrap td{min-width:0;padding:0;border:0}
-.wrap td:empty{display:none}
-.wrap .split,.wrap .range{min-width:0}
-.stances td:nth-child(n+3)::before,.setup td:nth-child(2)::before,.setup td:nth-child(3)::before,
-.scores td:nth-child(n+2)::before,.requests td:nth-child(n+4)::before{content:attr(data-label);display:block;color:var(--muted);font-size:.8rem}
+# A and B stand side by side below the speaker.
+_SERIES_CSS = _phone_css(
+    labelled=(
+        ".stances td:nth-child(n+3)", ".setup td:nth-child(2)", ".setup td:nth-child(3)",
+        ".scores td:nth-child(n+2)", ".requests td:nth-child(n+4)",
+    ),
+    rules="""
 .setup td:nth-child(2){grid-area:2/1}.setup td:nth-child(3){grid-area:2/2}.setup td:nth-child(4){grid-area:1/2}
 .scores tr{grid-template-columns:1.2em repeat(4,minmax(0,1fr))}
 .scores td:last-child{grid-column:2/-1}
@@ -49,8 +44,8 @@ _SERIES_CSS = """
 .requests td:first-child{grid-column:1/-1}
 .requests td:nth-child(3){grid-column:2/-1}
 .requests td:nth-child(4){grid-column:2}
-}
-"""
+""",
+)
 
 
 def exact_p(a: list[int], b: list[int]) -> float:
@@ -393,19 +388,6 @@ def p_text(p: float) -> str:
 def result_text(row: dict) -> str:
     """``different, p = 0.008`` for a speaker or for the consensus"""
     return row["result"] if row["p"] is None else f"{row['result']}, {p_text(row['p'])}"
-
-
-def _wrapping_table(kind: str, head: list[str], rows: list[list[str]]) -> str:
-    """A table that wraps its rows on a narrow screen, ``kind`` says how. Cells are HTML: the caller escapes."""
-    return "\n".join([
-        f'<div class="scroll wrap {kind}"><table><thead><tr>' + "".join(f'<th scope="col">{h}</th>' for h in head)
-        + "</tr></thead><tbody>",
-        *(
-            "<tr>" + "".join(f'<td data-label="{h}">{cell}</td>' for h, cell in zip(head, row)) + "</tr>"
-            for row in rows
-        ),
-        "</tbody></table></div>",
-    ])
 
 
 def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, str]) -> str:

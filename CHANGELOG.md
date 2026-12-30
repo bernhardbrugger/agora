@@ -14,6 +14,8 @@ reconstructed from the git history.
 ### Changed
 - The page of `agora compare FOLDER FOLDER` fits a phone: below 640 px each row wraps, with series A and B side by side
   under the speaker, instead of a table that hides B until it is scrolled sideways. Wider screens look as before.
+- The page of `agora spread` and `agora run --repeat` fits a phone in the same way: every run is a block with the stance
+  of each speaker, the final consensus and the file name, instead of a table up to four times as wide as the screen.
 
 ### Added
 - `agora compare FOLDER FOLDER` shows per speaker what came back in both series when the moderator asked for sources

@@ -14,7 +14,7 @@ from statistics import median
 from typing import Optional
 
 from agora.claims import MAX_PER_SPEAKER
-from agora.compare import _COMPARE_CSS, _table, _topic_key
+from agora.compare import _COMPARE_CSS, _topic_key
 from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.scorecard import build_scorecard, latest_cruxes
 
@@ -38,8 +38,44 @@ _SPREAD_CSS = """
 .split .sourced{background:var(--accent)}.split .withdrawn{background:var(--muted)}
 .split .open{background:var(--none)}
 .file{white-space:nowrap}
-details{margin:.5em 0}summary{cursor:pointer}
+details{margin:.5em 0}summary{cursor:pointer;overflow-wrap:anywhere}
 """
+
+
+def _phone_css(labelled: tuple[str, ...], rules: str) -> str:
+    """The rules that wrap the rows of ``_wrapping_table`` on a narrow screen instead of letting them run out of view.
+
+    A cell matched by ``labelled`` shows its column head itself (``data-label``), because the head is no longer
+    above it; ``rules`` places the cells of each kind of table.
+    """
+    return """
+@media (max-width:640px){
+.wrap{position:relative}
+.wrap table,.wrap thead,.wrap tbody{display:block}
+.wrap thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.wrap tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;padding:8px 0;border-bottom:1px solid var(--line)}
+.wrap td{min-width:0;padding:0;border:0}
+.wrap td:empty{display:none}
+.wrap .split,.wrap .range{min-width:0}
+""" + ",".join(f"{cell}::before" for cell in labelled) + (
+        "{content:attr(data-label);display:block;color:var(--muted);font-size:.8rem}" + rules + "}\n"
+    )
+
+
+_SPREAD_PHONE_CSS = _phone_css(
+    labelled=(
+        ".closing td:nth-child(3)", ".rounds td:nth-child(n+2)", ".asked td:nth-child(n+3)", ".runs td:nth-child(n+2)",
+    ),
+    rules="""
+.closing td:first-child,.rounds td:first-child,.asked td:first-child,.runs td:first-child{grid-column:1/-1}
+.rounds tr{grid-template-columns:repeat(4,minmax(0,1fr))}
+.rounds td:last-child,.asked td:nth-child(2),.runs td:last-child{grid-column:1/-1}
+.runs td:first-child{font-weight:700}
+.runs td:first-child::before{content:attr(data-label) " "}
+.runs td:nth-last-child(3){grid-column:1}
+.runs .file{white-space:normal}
+""",
+)
 
 
 def could_still_differ(runs: int) -> float:
@@ -226,6 +262,19 @@ def _requests_row(speaker: dict) -> list[str]:
     ]
 
 
+def _wrapping_table(kind: str, head: list[str], rows: list[list[str]]) -> str:
+    """A table that wraps its rows on a narrow screen, ``kind`` says how. Cells are HTML: the caller escapes."""
+    return "\n".join([
+        f'<div class="scroll wrap {kind}"><table><thead><tr>' + "".join(f'<th scope="col">{h}</th>' for h in head)
+        + "</tr></thead><tbody>",
+        *(
+            "<tr>" + "".join(f'<td data-label="{h}">{cell}</td>' for h, cell in zip(head, row)) + "</tr>"
+            for row in rows
+        ),
+        "</tbody></table></div>",
+    ])
+
+
 def _range(percent: Optional[dict]) -> str:
     if percent is None:
         return "no score"
@@ -245,15 +294,15 @@ def render_spread(transcripts: list[dict], labels: list[str]) -> str:
     out: list[str] = []
     add = out.append
 
-    def table(head: list[str], rows: list[list[str]]) -> None:
-        add(_table(head, rows))
+    def table(kind: str, head: list[str], rows: list[list[str]]) -> None:
+        add(_wrapping_table(kind, head, rows))
 
     add("<!doctype html>")
     add('<html lang="en"><head><meta charset="utf-8">')
     add('<meta name="viewport" content="width=device-width, initial-scale=1">')
     add("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">")
     add(f"<title>{n} runs: {e(first['topic'])}</title>")
-    add(f"<style>{_CSS}{_COMPARE_CSS}{_SPREAD_CSS}</style></head><body><main>")
+    add(f"<style>{_CSS}{_COMPARE_CSS}{_SPREAD_CSS}{_SPREAD_PHONE_CSS}</style></head><body><main>")
 
     add(f"<header><small>agora: one debate, {n} runs</small>")
     add(f"<h1>{e(first['topic'])}</h1>")
@@ -269,7 +318,7 @@ def render_spread(transcripts: list[dict], labels: list[str]) -> str:
     add(f'<p class="note">{e(DISCLAIMER)}</p></header>')
 
     add("<h2>Where each speaker ended</h2>")
-    table(["Speaker", "Closing stance", "Changed position"], [
+    table("closing", ["Speaker", "Closing stance", "Changed position"], [
         [e(x["name"]), _split(x), f"in {x['moved']} of {x['runs']} runs"] for x in s["speakers"]
     ])
     add('<p class="meta">The closing stance is the last one stated in a POSITION: line, found by simple word '
@@ -284,7 +333,7 @@ def render_spread(transcripts: list[dict], labels: list[str]) -> str:
     rows = [consensus_row(f"Round {int(r['round'])}", str(r["held"]), r["percent"]) for r in s["rounds"]]
     if any(r["held"] != n for r in s["rounds"]):  # runs of different length end in different rounds
         rows.append(consensus_row("<strong>Last round of each run</strong>", str(n), s["final"]))
-    table(["", "Runs", "Lowest", "Median", "Highest", "0 to 100%"], rows)
+    table("rounds", ["", "Runs", "Lowest", "Median", "Highest", "0 to 100%"], rows)
     add('<p class="meta">How close the speeches of a round were, not who is right. The band runs from the lowest to '
         "the highest run, the mark is the median.</p>")
 
@@ -293,13 +342,14 @@ def render_spread(transcripts: list[dict], labels: list[str]) -> str:
         add("<h2>When asked for a source</h2>")
         if requests["claims"]:
             table(
+                "asked",
                 ["Speaker", "What came back, claims", "Left open per run", "Runs with a request"],
                 [_requests_row(x) for x in requests["speakers"]],
             )
         add(f'<p class="meta">{e(requests_note(requests, n))}</p>')
 
     add("<h2>Every run</h2>")
-    table(["Run", *(e(x["name"]) for x in s["speakers"]), "Rounds", "Final consensus", "Transcript"], [
+    table("runs", ["Run", *(e(x["name"]) for x in s["speakers"]), "Rounds", "Final consensus", "Transcript"], [
         [
             str(i + 1),
             *(f'<span class="chip {x["closing"][i]}">{x["closing"][i]}</span>' if x["closing"][i] else "not there"
