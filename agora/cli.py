@@ -338,7 +338,11 @@ def replay_cmd(transcript: str, output: Optional[str]) -> None:
     help="Where to write the HTML page (default: next to FIRST, as FIRST_vs_SECOND.html).",
 )
 @click.option("--any-topic", is_flag=True, help="Compare two debates even when their topics differ.")
-def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool) -> None:
+@click.option(
+    "--json", "numbers", default=None, metavar="FILE", type=click.Path(dir_okay=False),
+    help="With two folders: also write the numbers behind the page to this JSON file.",
+)
+def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool, numbers: Optional[str]) -> None:
     """Compare two debates on the same topic on one HTML page: two JSON transcripts side by side.
 
     Give two folders instead (each from `agora run --repeat`) to compare two series: exact tests then say
@@ -357,8 +361,10 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool)
         if Path(first).is_dir() != Path(second).is_dir():
             raise ValueError("give two transcripts or two folders, not one of each")
         if Path(first).is_dir():
-            path, series = write_series_comparison(first, second, output, any_topic)
+            path, series = write_series_comparison(first, second, output, any_topic, numbers)
             summary = headline(series)
+        elif numbers:
+            raise ValueError("--json needs two folders; two single debates have no counts or tests to write")
         else:
             path, summary = write_comparison(first, second, output, any_topic)
     except ValueError as exc:
@@ -381,6 +387,8 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool)
         for note in notes(series):
             console.print(f"  [dim]{note}[/dim]", highlight=False)
     console.print(f"  [bold green]✓[/bold green] Comparison saved: [underline]{escape(path)}[/underline]")
+    if numbers:
+        console.print(f"  [bold green]✓[/bold green] Numbers saved: [underline]{escape(numbers)}[/underline]")
 
 
 def _print_spread(files: list[str], output: Optional[str]) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from itertools import combinations, product
 from math import comb
@@ -15,7 +16,7 @@ from agora.cli import cli
 from agora.series import (
     ABSENT, DIFFERENT, LEVEL, MAX_RUNS, NO_SCORE, TOO_FEW, UNCLEAR, _found, build_series_comparison, chance_to_find,
     exact_p, headline, holm, notes, p_text, rank_p, render_series_comparison, requests_note, runs_needed, runs_to_find, smallest_p,
-    what_it_takes, what_runs_can_show, write_series_comparison,
+    series_numbers, what_it_takes, what_runs_can_show, write_series_comparison,
 )
 
 
@@ -564,3 +565,106 @@ def test_an_input_transcript_is_never_overwritten(tmp_path):
     with pytest.raises(ValueError, match="refusing to overwrite"):
         write_series_comparison(*folders, output=victim)
     assert victim.read_bytes() == before
+
+
+def _compare_with_numbers(folders, target, *more):
+    result = CliRunner().invoke(cli, ["compare", *folders, "--json", str(target), *more])
+    return result, " ".join(result.output.split())
+
+
+def test_the_numbers_file_says_the_same_as_the_page_and_the_terminal(tmp_path):
+    a = _series([50, 51, 52, 53, 54, None], Ada="ffffff", Bo="ffaan-", Cy="......")
+    b = _series([60, 61, 62, 63, 64], Ada="aaaaa", Bo="fffaa", Cy="fffff")
+    target = tmp_path / "out" / "numbers.json"
+    result, said = _compare_with_numbers(_folders(tmp_path, a, b), target)
+    assert result.exit_code == 0, result.output
+    assert "Numbers saved" in said
+    n = json.loads(target.read_text(encoding="utf-8"))
+    page = (tmp_path / "one_vs_two.html").read_text(encoding="utf-8")
+
+    rows = {row[0]: row[1:] for row in _rows(page, "Where each speaker ended")}
+    assert [s["name"] for s in n["speakers"]] == list(rows) == ["Ada", "Bo", "Cy"]
+    for s in n["speakers"]:
+        shown = s["result"] if s["p"] is None else f"{s['result']}, {p_text(s['p'])}"
+        assert rows[s["name"]][0] == shown and f"{s['name']}: {shown}" in said
+        for side, cell in zip("ab", rows[s["name"]][1:]):
+            counted = {k.replace("_", " "): v for k, v in (s[side] or {}).items() if k != "runs" and v}
+            assert cell == (", ".join(f"{k} {v}" for k, v in counted.items()) or "not there")
+            assert s[side] is None or sum(counted.values()) == s[side]["runs"]
+    assert n["speakers"][2]["a"] is None
+    assert n["speakers"][1]["a"] == {"runs": 6, "for": 2, "against": 2, "neutral": 1, "no_position": 1}
+
+    test = n["consensus"]
+    assert f"Result: <strong>{test['result']}, {p_text(test['p'])}, higher in {test['higher'].upper()}</strong>" in page
+    for key, row in zip("ab", _rows(page, "Final consensus")):
+        c = n["series"][key]["consensus_percent"]
+        assert row[2:5] == [f"{c[k]}%" for k in ("low", "median", "high")]
+    assert n["series"]["a"]["consensus_percent_each_run"] == [50, 51, 52, 53, 54, None]
+    assert (n["series"]["a"]["name"], n["series"]["b"]["name"]) == ("one", "two")
+    assert (n["series"]["a"]["runs"], n["series"]["b"]["runs"]) == (6, 5)
+    assert n["tests"] == 3 and n["headline"] in said and all(note in said for note in n["notes"])
+
+
+def test_the_numbers_hold_the_full_p_value_after_the_correction():
+    a, b = _series([50] * 5, Ada="fffff"), _series([50] * 5, Ada="aaaaa")
+    n = series_numbers(a, b, ("a", "b"))
+    assert n["speakers"][0]["p"] == 2 * exact_p([5, 0], [0, 5]) != round(n["speakers"][0]["p"], 6)
+    # equal scores: nobody is higher, so the file must not name a series
+    assert n["consensus"] == {"result": UNCLEAR, "p": 1.0, "higher": None}
+
+
+def test_the_numbers_name_the_setup_of_each_series_and_what_differs():
+    a, b = _series(Ada="ff"), _series(Ada="ff")
+    for t in b:
+        t["provider"] = "dryrun/other"
+    n = series_numbers(a, b, ("a", "b"))
+    assert n["setup_differs"] == ["model"]
+    assert [n["series"][k]["model"] for k in "ab"] == ["fake/one", "dryrun/other"]
+    assert [n["series"][k]["canned"] for k in "ab"] == [False, True]
+    assert n["series"]["a"]["topic"] == "Ban cars?" and n["series"]["a"]["format"] is None
+    assert n["consensus"]["result"] == NO_SCORE and n["consensus"]["p"] is None
+    assert n["series"]["a"]["consensus_percent"] == {"low": None, "median": None, "high": None}
+
+
+def test_the_numbers_count_what_came_back_when_asked_for_sources():
+    asked = [_asked([("Ada", SOURCED)]), _asked([("Ada", None)])]
+    requests = series_numbers(asked, [_asked([("Bo", WITHDRAWN)])] * 2, ("a", "b"))["source_requests"]
+    assert (requests["runs"], requests["claims"]) == ({"a": 2, "b": 2}, {"a": 2, "b": 2})
+    ada = next(s for s in requests["speakers"] if s["name"] == "Ada")
+    assert ada["a"] == {"runs": 2, "runs_with_a_request": 2, "claims": 2, "sourced": 1, "withdrawn": 0, "open": 1}
+    assert ada["b"]["claims"] == 0
+    # one side did not ask: 0 runs, and no speaker who looks clean
+    one = series_numbers(asked, _series(Ada="ff"), ("a", "b"))["source_requests"]
+    assert one["runs"] == {"a": 2, "b": 0} and one["speakers"] == []
+    assert series_numbers(_series(Ada="ff"), _series(Ada="ff"), ("a", "b"))["source_requests"] is None
+
+
+@pytest.mark.parametrize("where, message", [
+    ("two/run2.json", "refusing to overwrite a transcript"),
+    ("elsewhere.json", "refusing to overwrite a transcript"),  # of a debate that is not compared here
+    ("one/numbers.json", "is inside a series"),
+    ("page.html", "cannot both go to"),
+])
+def test_the_numbers_never_cost_a_debate_the_page_or_the_next_comparison(tmp_path, where, message):
+    folders = _folders(tmp_path, _series(Ada="ff"), _series(Ada="aa"))
+    (tmp_path / "elsewhere.json").write_bytes((tmp_path / "one" / "run1.json").read_bytes())
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*.json")}
+    result, said = _compare_with_numbers(folders, tmp_path / where, "-o", str(tmp_path / "page.html"))
+    assert result.exit_code == 1 and message in said
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*.json")} == before
+    assert not list(tmp_path.rglob("*.html"))
+
+
+def test_the_numbers_may_replace_an_older_file_of_their_own(tmp_path):
+    folders, target = _folders(tmp_path, _series(Ada="ff"), _series(Ada="aa")), tmp_path / "numbers.json"
+    target.write_text("not JSON", encoding="utf-8")
+    for _ in range(2):
+        assert _compare_with_numbers(folders, target)[0].exit_code == 0
+    assert json.loads(target.read_text(encoding="utf-8"))["schema"] == "agora.series_comparison"
+
+
+def test_the_numbers_need_two_folders(tmp_path):
+    one, two = _folders(tmp_path, _series(Ada="ff"), _series(Ada="aa"))
+    result, said = _compare_with_numbers([f"{one}/run1.json", f"{two}/run1.json"], tmp_path / "numbers.json")
+    assert result.exit_code == 1 and "--json needs two folders" in said
+    assert not (tmp_path / "numbers.json").exists() and not list(tmp_path.rglob("*.html"))

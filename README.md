@@ -609,6 +609,8 @@ agora spread ./runs/one.json ./runs/two.json ./runs/three.json         # the sam
 # shift, and how many it takes. If both series ran with --ask-sources, it also counts per speaker what was sourced,
 # withdrawn or left open in each.
 agora compare ./runs_a/repeat_topic_20261228_120000 ./runs_b/repeat_topic_20261228_123000
+# The same numbers as a JSON file, for a table or chart of your own over several comparisons (keys: see below)
+agora compare ./runs_a/repeat_topic_20261228_120000 ./runs_b/repeat_topic_20261228_123000 --json numbers.json
 
 # Sample gallery: one offline --dry-run replay per format (committee, court, redteam, parliament) and one preset, plus an
 # index.html linking them; static files that can be served as they are. The speeches are canned placeholder
@@ -621,6 +623,21 @@ agora run --topic "Should we raise prices?" --agents "CFO,Head of Sales,Customer
 # Generate a 4-agent neutral panel
 agora run --topic "Topic" --agents 4
 ```
+
+What `agora compare FOLDER FOLDER --json FILE` writes. `a` is the first folder, `b` the second; `null` means the page has nothing to say there either:
+
+| Key | Meaning |
+|---|---|
+| `schema`, `schema_version` | `agora.series_comparison`, `1` |
+| `series.a`, `series.b` | folder `name`, `topic`, `runs`, `model`, `format`, `planned_rounds`, `asked_for_sources`; `canned` (`--dry-run` replies), `differs_inside` (what is not equal between the runs of this series), `consensus_percent` (`low`, `median`, `high`) and `consensus_percent_each_run` |
+| `setup_differs` | what differs between the two series, for example `["model"]` |
+| `level`, `tests` | the 5% level and the number of tests corrected together |
+| `speakers` | per speaker `result` (`different`, `could be chance`, `too few runs`, `not in both series`), `p`, and in `a` and `b` the `runs` with the closing stances `for`, `against`, `neutral`, `no_position` |
+| `consensus` | `result`, `p`, and `higher` (`a` or `b`, only when the result is `different`) |
+| `source_requests` | `null` when neither series used `--ask-sources`; otherwise `runs` and `claims` per series and, when both asked about a claim, per speaker `sourced`, `withdrawn`, `open` |
+| `headline`, `notes`, `disclaimers` | the sentences on the page; keep them with the numbers |
+
+`p` is unrounded and already corrected (Holm) for the tests of this one comparison. Putting several comparisons into one table adds tests that this correction does not know about. The command refuses a FILE that is a transcript or a `.json` inside one of the two folders, where the next comparison would read it as a run.
 
 ---
 

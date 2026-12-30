@@ -18,6 +18,9 @@ reconstructed from the git history.
   of each speaker, the final consensus and the file name, instead of a table up to four times as wide as the screen.
 
 ### Added
+- `agora compare FOLDER FOLDER --json FILE` also writes the numbers behind the page (counts, corrected p-values, consensus
+  scores, source requests, setup) to a JSON file, for a table or chart over several comparisons. The keys are in the
+  README. It refuses to overwrite a transcript or to put the file among the runs of a series.
 - `agora compare FOLDER FOLDER` shows per speaker what came back in both series when the moderator asked for sources
   (`--ask-sources`): sourced, withdrawn or left open, on the page and in the terminal. The counts are not tested. When
   only one series asked, the page says so instead of showing the other as clean.
