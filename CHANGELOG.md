@@ -20,6 +20,8 @@ reconstructed from the git history.
   of each speaker, the final consensus and the file name, instead of a table up to four times as wide as the screen.
 
 ### Added
+- `agora run --quiet` (`-q`) prints only the paths of the files it wrote, one per line, so a script can pick them up.
+  Warnings, errors and the question about the cost of a paid series go to stderr; exit codes are the same as without it.
 - `agora spread ... --json FILE` and `agora run --repeat N --json FILE` also write the numbers of one series (stances per
   speaker, consensus per round, source requests, every run) to a JSON file. Keys shared with `agora compare --json` have
   the same name and meaning. A FILE that is a transcript is refused before the first model call.

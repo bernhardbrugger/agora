@@ -12,6 +12,7 @@ from rich.console import Console
 
 from agora.personas import list_presets, load_preset, make_neutral_agents, parse_agent_spec
 from agora.debate import run_debate
+from agora import renderer
 
 console = Console()
 
@@ -121,6 +122,11 @@ def cli():
     help="Do not ask before a long or repeated debate (for scripts).",
 )
 @click.option(
+    "--quiet", "-q", is_flag=True, default=False,
+    help="Print only the paths of the written files, one per line. Warnings, errors and the question about the cost "
+         "go to stderr.",
+)
+@click.option(
     "--dry-run", "dry_run", is_flag=True, default=False,
     help="Use canned offline replies instead of a model: no API key, no cost. Shows the flow, not a debate.",
 )
@@ -145,9 +151,12 @@ def run(
     repeat: int,
     numbers: Optional[str],
     yes: bool,
+    quiet: bool,
     dry_run: bool,
 ) -> None:
     """Run a structured multi-agent debate on any topic."""
+    if quiet:
+        click.get_current_context().with_resource(renderer.paths_only())
     if dry_run:
         provider, model = "dryrun", None
 
@@ -162,7 +171,7 @@ def run(
                 raise ValueError("--json needs --repeat 2 or more; a single debate has no counts to write")
             refuse_a_transcript(Path(numbers))  # now, not after the calls are paid for
         except ValueError as exc:
-            console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+            renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
             sys.exit(1)
 
     from agora.evidence import EvidenceError, load_evidence
@@ -174,7 +183,7 @@ def run(
             from agora.mcp_evidence import load_mcp_evidence
             evidence += load_mcp_evidence(mcp_server or "", mcp_calls, first_number=len(evidence) + 1)
     except EvidenceError as exc:
-        console.print(f"[bold red]Error:[/bold red] {exc}")
+        renderer.alert(f"[bold red]Error:[/bold red] {exc}")
         sys.exit(1)
 
     # Validate provider and API key early
@@ -182,29 +191,29 @@ def run(
         from agora.providers.base import LLMProvider
         LLMProvider.resolve(provider, model=model)
     except EnvironmentError as exc:
-        console.print(f"[bold red]Error:[/bold red] {exc}")
+        renderer.alert(f"[bold red]Error:[/bold red] {exc}")
         sys.exit(1)
     except ValueError as exc:
-        console.print(f"[bold red]Error:[/bold red] {exc}")
+        renderer.alert(f"[bold red]Error:[/bold red] {exc}")
         sys.exit(1)
     except ImportError as exc:
-        console.print(f"[bold red]Missing dependency:[/bold red] {exc}")
-        console.print("Install it with: pip install <package>")
+        renderer.alert(f"[bold red]Missing dependency:[/bold red] {exc}")
+        renderer.alert("Install it with: pip install <package>")
         sys.exit(1)
 
     debate_format = None
     if format_id:
         if preset:
-            console.print("[bold red]Error:[/bold red] use either --format or --preset, not both.")
+            renderer.alert("[bold red]Error:[/bold red] use either --format or --preset, not both.")
             sys.exit(1)
         from agora.formats import FormatError, load_format
         try:
             debate_format = load_format(format_id)
         except (FileNotFoundError, FormatError) as exc:
-            console.print(f"[bold red]Error:[/bold red] {exc}")
+            renderer.alert(f"[bold red]Error:[/bold red] {exc}")
             sys.exit(1)
         if rounds is not None and rounds != len(debate_format["phases"]):
-            console.print(
+            renderer.alert(
                 f"[bold red]Error:[/bold red] the {format_id} format has "
                 f"{len(debate_format['phases'])} rounds; leave out --rounds."
             )
@@ -214,15 +223,15 @@ def run(
         rounds = 5
 
     if rounds > 12:
-        console.print(
+        renderer.alert(
             f"[bold yellow]Warning:[/bold yellow] {rounds} rounds will make this "
             "debate long and expensive."
         )
-        if not yes and not click.confirm("Continue?"):
+        if not yes and not renderer.confirm("Continue?"):
             sys.exit(0)
 
     if rounds < 2:
-        console.print("[bold red]Error:[/bold red] --rounds must be at least 2.")
+        renderer.alert("[bold red]Error:[/bold red] --rounds must be at least 2.")
         sys.exit(1)
 
     # ── Resolve agent configs ────────────────────────────────────────────
@@ -232,7 +241,7 @@ def run(
         try:
             data = load_preset(preset)
         except FileNotFoundError as exc:
-            console.print(f"[bold red]Error:[/bold red] {exc}")
+            renderer.alert(f"[bold red]Error:[/bold red] {exc}")
             sys.exit(1)
         agent_configs = data["agents"]
     else:
@@ -240,18 +249,18 @@ def run(
         if parsed is None:
             count = int(agents)
             if count > 8:
-                console.print(
+                renderer.alert(
                     "[bold yellow]Warning:[/bold yellow] More than 8 agents may be slow and expensive."
                 )
-                if not yes and not click.confirm("Continue?"):
+                if not yes and not renderer.confirm("Continue?"):
                     sys.exit(0)
             agent_configs = make_neutral_agents(count)
         else:
             if len(parsed) > 8:
-                console.print(
+                renderer.alert(
                     "[bold yellow]Warning:[/bold yellow] More than 8 agents may be slow and expensive."
                 )
-                if not yes and not click.confirm("Continue?"):
+                if not yes and not renderer.confirm("Continue?"):
                     sys.exit(0)
             agent_configs = parsed
 
@@ -282,8 +291,7 @@ def _write_replay_of(report_path: str) -> None:
 
     from agora.replay import write_replay
 
-    page = write_replay(Path(report_path).with_suffix(".json"))
-    console.print(f"  [bold green]✓[/bold green] Replay saved: [underline]{page}[/underline]")
+    renderer.print_saved_line(write_replay(Path(report_path).with_suffix(".json")), "Replay")
 
 
 def _run_repeated(
@@ -300,26 +308,28 @@ def _run_repeated(
     speakers = len(debate["agent_configs"])
     each = model_calls(speakers, debate["rounds"], debate["moderator_interventions"])
     offline = debate["provider_name"].lower() == "dryrun"
-    console.print(
+    ask = ask and not offline
+    say = renderer.alert if ask else renderer.console.print  # the cost must be readable where the question is
+    say(
         f"  {times} debates x {'up to ' if debate['dynamic'] else ''}{each} model calls = "
         f"{'at most ' if debate['dynamic'] else ''}{times * each} calls"
         f"{' (canned replies, no cost)' if offline else ', plus retries, on your own API key'}.",
         highlight=False,
     )
-    console.print(f"  {what_runs_can_show(times, speakers)}", highlight=False)
-    console.print(f"  {what_it_takes(speakers, each, debate['dynamic'])}", highlight=False)
-    if ask and not offline and not click.confirm("Continue?"):
+    say(f"  {what_runs_can_show(times, speakers)}", highlight=False)
+    say(f"  {what_it_takes(speakers, each, debate['dynamic'])}", highlight=False)
+    if ask and not renderer.confirm("Continue?"):
         sys.exit(0)
     if numbers:
         try:
             Path(numbers).parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:  # said before the first call, not after the last
-            console.print(f"[bold red]Error:[/bold red] cannot write {escape(numbers)}: {escape(str(exc))}")
+            renderer.alert(f"[bold red]Error:[/bold red] cannot write {escape(numbers)}: {escape(str(exc))}")
             sys.exit(1)
 
     folder = repeat_folder(output, debate["topic"])
     reports, stopped = repeat_debate(
-        times, folder, lambda number: console.rule(f"[bold]Run {number} of {times}[/bold]"), **debate
+        times, folder, lambda number: renderer.console.rule(f"[bold]Run {number} of {times}[/bold]"), **debate
     )
     if make_replay:
         for report in reports:
@@ -331,7 +341,7 @@ def _run_repeated(
             reason = "see the error above"
         else:
             reason = f"{type(stopped).__name__}: {stopped}"
-        console.print(
+        renderer.alert(
             f"[bold red]Error:[/bold red] run {len(reports) + 1} of {times} did not finish ({escape(reason)}). "
             f"{len(reports)} finished run(s) are in {escape(str(folder))}."
         )
@@ -432,25 +442,25 @@ def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str
     try:
         path, spread = write_spread(files, output, numbers)
     except (ValueError, OSError) as exc:
-        console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except (KeyError, TypeError) as exc:
-        console.print(f"[bold red]Error:[/bold red] a transcript is missing a field the spread needs: {exc}")
+        renderer.alert(f"[bold red]Error:[/bold red] a transcript is missing a field the spread needs: {exc}")
         sys.exit(1)
-    console.print(f"  [bold]{headline(spread)}[/bold]", highlight=False)
+    renderer.console.print(f"  [bold]{headline(spread)}[/bold]", highlight=False)
     for speaker in spread["speakers"]:
-        console.print(f"  {escape(speaker['name'])}: {counts_text(speaker)}", highlight=False)
+        renderer.console.print(f"  {escape(speaker['name'])}: {counts_text(speaker)}", highlight=False)
     requests = spread["source_requests"]
     if requests is not None:
-        console.print("  [bold]When asked for a source[/bold]", highlight=False)
+        renderer.console.print("  [bold]When asked for a source[/bold]", highlight=False)
         for speaker in requests["speakers"] if requests["claims"] else []:
-            console.print(f"  {escape(speaker['name'])}: {requests_text(speaker)}", highlight=False)
-        console.print(f"  [dim]{requests_note(requests, spread['runs'])}[/dim]", highlight=False)
+            renderer.console.print(f"  {escape(speaker['name'])}: {requests_text(speaker)}", highlight=False)
+        renderer.console.print(f"  [dim]{requests_note(requests, spread['runs'])}[/dim]", highlight=False)
     for note in notes(spread):
-        console.print(f"  [dim]{note}[/dim]", highlight=False)
-    console.print(f"  [bold green]✓[/bold green] Spread saved: [underline]{escape(path)}[/underline]")
+        renderer.console.print(f"  [dim]{note}[/dim]", highlight=False)
+    renderer.print_saved_line(path, "Spread")
     if numbers:
-        console.print(f"  [bold green]✓[/bold green] Numbers saved: [underline]{escape(numbers)}[/underline]")
+        renderer.print_saved_line(numbers, "Numbers")
 
 
 @cli.command(name="spread")

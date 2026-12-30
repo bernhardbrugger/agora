@@ -575,6 +575,10 @@ agora run --topic "Topic" --preset neutral --ask-sources
 # Disable streaming (show full responses after completion)
 agora run --topic "Topic" --preset neutral --no-stream
 
+# For scripts: print only the paths of the written files, one per line (report, transcript, then what --replay, --repeat
+# and --json add). Errors, warnings and the question about the cost go to stderr; a paid series still asks without --yes.
+agora run --topic "Topic" --preset neutral --quiet
+
 # Use a specific model
 agora run --topic "Topic" --preset startup_team --model opus
 agora run --topic "Topic" --preset neutral --provider openai --model luna

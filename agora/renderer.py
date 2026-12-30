@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from contextlib import contextmanager
+from typing import Iterator, Optional
 
+import click
 from rich.console import Console
 from rich.markup import escape
 from rich.live import Live
@@ -13,6 +15,30 @@ from rich.rule import Rule
 from rich.table import Table
 
 console = Console()
+_paths_only = False
+
+
+@contextmanager
+def paths_only() -> Iterator[None]:
+    """``agora run --quiet``: stdout gets the path of every saved file and nothing else, alerts go to stderr."""
+    global console, _paths_only
+    before = console, _paths_only
+    console, _paths_only = Console(quiet=True), True
+    try:
+        yield
+    finally:
+        console, _paths_only = before
+
+
+def alert(message: str, **options) -> None:
+    """Print an error, a warning or a question's reason: like any output, but on stderr when stdout is for paths."""
+    (Console(stderr=True) if _paths_only else console).print(message, **options)
+
+
+def confirm(question: str) -> bool:
+    """Ask yes or no, on the same stream as ``alert``."""
+    return click.confirm(question, err=_paths_only)
+
 
 # ── Phase metadata ────────────────────────────────────────────────────────────
 
@@ -145,19 +171,19 @@ def print_agent_response_stream(
                     padding=(1, 2),
                 ))
     except KeyboardInterrupt:
-        console.print("\n  [dim]Debate interrupted.[/dim]")
+        alert("\n  [dim]Debate interrupted.[/dim]")
         raise SystemExit(0)
     except Exception as exc:
         etype = type(exc).__name__
         emsg = str(exc)
         if "AuthenticationError" in etype or "401" in emsg:
-            console.print(
+            alert(
                 "  [bold red]Error:[/bold red] Invalid API key. "
                 "Check your ANTHROPIC_API_KEY."
             )
             raise SystemExit(1)
         elif "NotFoundError" in etype or "could not resolve" in emsg.lower():
-            console.print(
+            alert(
                 "  [bold yellow]Warning:[/bold yellow] "
                 "Model unavailable for streaming — falling back to non-streaming."
             )
@@ -165,7 +191,7 @@ def print_agent_response_stream(
             print_agent_response(agent.name, text, agent.color, phase)
             return text
         else:
-            console.print(f"  [bold red]API Error:[/bold red] {etype}: {emsg}")
+            alert(f"  [bold red]API Error:[/bold red] {etype}: {emsg}")
             raise SystemExit(1)
 
     return "".join(collected)
@@ -271,7 +297,13 @@ def print_convergence_notice(score: float) -> None:
 def print_saved(path: str, label: str = "Report") -> None:
     """Print where a file was saved."""
     console.print()
-    console.print(
-        f"  [bold green]✓[/bold green] {label} saved: [underline]{path}[/underline]"
-    )
+    print_saved_line(path, label)
     console.print()
+
+
+def print_saved_line(path: str, label: str) -> None:
+    """One finished file; with ``paths_only`` just its path, at once, so that a later failure cannot lose it."""
+    if _paths_only:
+        click.echo(path)
+    else:
+        console.print(f"  [bold green]✓[/bold green] {label} saved: [underline]{escape(str(path))}[/underline]")
