@@ -17,6 +17,7 @@ from agora.spread import (
     notes,
     render_spread,
     requests_text,
+    spread_numbers,
     write_spread,
 )
 from agora.transcript import build_transcript, save_transcript
@@ -321,3 +322,115 @@ def test_cli_prints_what_came_back(tmp_path):
     none = spread(tmp_path / "b", [_asked([]), _asked([])])
     assert "no claim before the last round needed one" in none and "asked about" not in none.replace("not asked about", "")
     assert "asked for a source" not in spread(tmp_path / "c", _runs())
+
+
+def _spread_with_numbers(files, target, *more):
+    result = CliRunner().invoke(cli, ["spread", *files, "--json", str(target), *more])
+    return result, " ".join(result.output.split())
+
+
+def test_the_numbers_file_says_the_same_as_the_page_and_the_terminal(tmp_path):
+    short = _debate([{"Ada": FOR, "Cy": AGAINST}], (None,))  # one round, no score, Bo is not there
+    runs = [*_runs(), short]
+    (tmp_path / "series").mkdir()
+    target = tmp_path / "out" / "numbers.json"
+    result, said = _spread_with_numbers(_save(tmp_path / "series", runs), target)
+    assert result.exit_code == 0, result.output
+    assert "Numbers saved" in said
+    n = json.loads(target.read_text(encoding="utf-8"))
+    page = (tmp_path / "series" / "spread.html").read_text(encoding="utf-8")
+    assert (n["schema"], n["schema_version"], n["series"]["name"], n["series"]["runs"]) == ("agora.spread", 1, "series", 5)
+
+    ended = {row[0]: row[1:] for row in _rows(page, "Where each speaker ended")}
+    assert [s["name"] for s in n["speakers"]] == list(ended) == ["Ada", "Bo", "Cy"]
+    for s in n["speakers"]:
+        stances = {k: s[k] for k in ("for", "against", "neutral", "no_position")}
+        shown = ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in stances.items() if v)
+        assert ended[s["name"]] == [shown, f"in {s['runs_with_a_changed_position']} of {s['runs']} runs"]
+        assert f"{s['name']}: {shown}" in said
+        assert sum(stances.values()) == s["runs"]
+    assert [s["same_in_all_runs"] for s in n["speakers"]] == ["for", None, None]
+    assert [s["runs"] for s in n["speakers"]] == [5, 4, 1]
+
+    def percent(numbers):
+        return [f"{numbers[k]}%" for k in ("low", "median", "high")]
+
+    consensus = _rows(page, "Consensus")
+    assert [[f"Round {r['round']}", str(r["runs"]), *percent(r["consensus_percent"])] for r in n["rounds"]] == [
+        row[:5] for row in consensus[:-1]
+    ]
+    assert percent(n["series"]["consensus_percent"]) == consensus[-1][2:5]
+
+    for number, (run, row) in enumerate(zip(n["each_run"], _rows(page, "Every run")), 1):
+        closing = ["not there" if c is None else c.replace("_", " ") for c in run["closing"].values()]
+        score = run["consensus_percent"]
+        final = "no score" if score is None else f"{score}%"
+        assert row == [str(number), *closing, str(run["rounds"]), final, run["transcript"]]
+    assert n["each_run"][4] == {
+        "transcript": "run5.json", "rounds": 1, "consensus_percent": None,
+        "closing": {"Ada": "for", "Bo": None, "Cy": "against"},
+    }
+    assert n["each_run"][3]["closing"]["Bo"] == "no_position"  # spelled like the key in "speakers"
+    assert n["series"]["consensus_percent_each_run"] == [r["consensus_percent"] for r in n["each_run"]]
+    assert n["headline"] in said and n["notes"] and all(note in said for note in n["notes"])
+    assert n["could_still_differ"] == could_still_differ(5)
+    assert n["source_requests"] is None
+
+
+def test_the_numbers_count_what_came_back_when_asked_for_sources():
+    runs = [
+        _asked([("Ada", SOURCED), ("Ada", None), ("Ada", None), ("Bo", WITHDRAWN)]),
+        _asked([("Ada", WITHDRAWN)]),
+        _debate([{"Ada": FOR, "Bo": FOR, "Cy": FOR}] * 2, (0.5, 0.5)),
+    ]
+    requests = spread_numbers(runs, list("abc"))["source_requests"]
+    assert (requests["runs"], requests["claims"]) == (2, 5)
+    ada, bo, cy = requests["speakers"]
+    assert ada == {
+        "name": "Ada", "runs": 2, "runs_with_a_request": 2, "claims": 4, "sourced": 1, "withdrawn": 1, "open": 2,
+        "open_per_run": {"low": 0, "high": 2},
+    }
+    assert (bo["runs"], bo["runs_with_a_request"], bo["withdrawn"]) == (2, 1, 1)
+    assert (cy["runs"], cy["claims"], cy["open_per_run"]) == (0, 0, None)  # only in the run that did not ask
+
+
+def test_one_series_has_the_same_numbers_here_and_in_a_comparison():
+    from agora.series import series_numbers
+
+    runs = [_asked([("Ada", SOURCED), ("Bo", None)]), _asked([("Ada", None)])]
+    here, there = spread_numbers(runs, ["1", "2"], "x"), series_numbers(runs, runs, ("x", "y"))
+    assert here["series"] == there["series"]["a"]
+    for mine, theirs in zip(here["speakers"], there["speakers"]):
+        assert theirs["a"].items() <= mine.items() and len(theirs["a"]) == 5
+    for mine, theirs in zip(here["source_requests"]["speakers"], there["source_requests"]["speakers"]):
+        assert theirs["a"].items() <= mine.items() and len(theirs["a"]) == 6
+
+
+def test_transcripts_from_several_folders_have_no_series_name(tmp_path):
+    files = []
+    for name, run in zip("ab", _runs()):
+        (tmp_path / name).mkdir()
+        files += _save(tmp_path / name, [run])
+    assert _spread_with_numbers(files, tmp_path / "numbers.json")[0].exit_code == 0
+    assert json.loads((tmp_path / "numbers.json").read_text(encoding="utf-8"))["series"]["name"] is None
+    result, said = _spread_with_numbers(files, tmp_path / "b" / "numbers.json")  # neither folder takes it
+    assert result.exit_code == 1 and "is inside a series" in said
+
+
+@pytest.mark.parametrize("where, message", [
+    ("runs/run2.json", "refusing to overwrite a transcript"),
+    ("elsewhere.json", "refusing to overwrite a transcript"),  # of a debate that is not in this series
+    ("runs/numbers.json", "is inside a series"),
+    ("page.html", "cannot both go to"),
+    ("elsewhere.json/numbers.json", "Error:"),  # its folder is a file
+])
+def test_the_numbers_never_cost_a_debate_or_the_page(tmp_path, where, message):
+    (tmp_path / "runs").mkdir()
+    files = _save(tmp_path / "runs", _runs())
+    (tmp_path / "elsewhere.json").write_bytes(Path(files[0]).read_bytes())
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*.json")}
+    result, said = _spread_with_numbers(files, tmp_path / where, "-o", str(tmp_path / "page.html"))
+    assert result.exit_code == 1 and message in said and "Traceback" not in said
+    assert isinstance(result.exception, SystemExit)
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*.json")} == before
+    assert "Numbers saved" not in said

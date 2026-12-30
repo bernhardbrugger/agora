@@ -602,6 +602,9 @@ agora run --topic "Topic" --preset neutral --repeat 5
 agora run --topic "Topic" --preset neutral --repeat 5 --ask-sources    # also counts who sourced, withdrew or left claims open
 agora run --topic "Topic" --preset neutral --repeat 5 --dry-run        # free; shows the layout, canned runs never differ
 agora spread ./runs/one.json ./runs/two.json ./runs/three.json         # the same page from transcripts you already have
+# The numbers of the page as a JSON file, for a table or chart of your own (keys: see below); works with spread and --repeat
+agora spread ./runs/one.json ./runs/two.json ./runs/three.json --json numbers.json
+agora run --topic "Topic" --preset neutral --repeat 5 --json numbers.json
 
 # Does another model, format or panel really change where the speakers end up? Repeat both setups, then give the two
 # folders: each speaker's closing stances and the final consensus of both series, with exact tests that tell a
@@ -638,6 +641,21 @@ What `agora compare FOLDER FOLDER --json FILE` writes. `a` is the first folder, 
 | `headline`, `notes`, `disclaimers` | the sentences on the page; keep them with the numbers |
 
 `p` is unrounded and already corrected (Holm) for the tests of this one comparison. Putting several comparisons into one table adds tests that this correction does not know about. The command refuses a FILE that is a transcript or a `.json` inside one of the two folders, where the next comparison would read it as a run.
+
+What `agora spread ... --json FILE` and `agora run --repeat N --json FILE` write about one series. Keys that the table above has too mean the same here:
+
+| Key | Meaning |
+|---|---|
+| `schema`, `schema_version` | `agora.spread`, `1` |
+| `series` | the same keys as `series.a` above; `name` is the folder of the transcripts, `null` when they come from several |
+| `speakers` | per speaker `runs` with the closing stances `for`, `against`, `neutral`, `no_position`; `runs_with_a_changed_position`; `same_in_all_runs` (the stance, or `null`) |
+| `rounds` | per round the number of `runs` that held it and `consensus_percent` (`low`, `median`, `high`) |
+| `source_requests` | `null` when no run used `--ask-sources`; otherwise `runs` that did, `claims`, and per speaker `runs`, `runs_with_a_request`, `claims`, `sourced`, `withdrawn`, `open`, `open_per_run` (`low`, `high`). `runs` is 0 for a speaker who was in none of those runs; the zeros next to it mean "not asked" |
+| `each_run` | per run the `transcript` file name, `rounds`, `consensus_percent` and the `closing` stance of each speaker (`null`: not in that run) |
+| `could_still_differ` | the share of further runs in which a result that was the same every time could still come out differently (upper 95% limit) |
+| `headline`, `notes`, `disclaimers` | the sentences on the page; keep them with the numbers |
+
+The command refuses a FILE that is a transcript or a `.json` in the folder of the transcripts. `agora run` refuses to overwrite a transcript before the first model call. When a series stops early, the file covers the finished runs (at least two) and the command still ends with an error.
 
 ---
 

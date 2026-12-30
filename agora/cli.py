@@ -113,6 +113,10 @@ def cli():
          "Costs N times the model calls; the number is shown, and confirmed, before the first one.",
 )
 @click.option(
+    "--json", "numbers", default=None, metavar="FILE", type=click.Path(dir_okay=False),
+    help="With --repeat: also write the numbers behind the spread page to this JSON file.",
+)
+@click.option(
     "--yes", "-y", is_flag=True, default=False,
     help="Do not ask before a long or repeated debate (for scripts).",
 )
@@ -139,12 +143,27 @@ def run(
     mcp_server: Optional[str],
     mcp_calls: tuple[str, ...],
     repeat: int,
+    numbers: Optional[str],
     yes: bool,
     dry_run: bool,
 ) -> None:
     """Run a structured multi-agent debate on any topic."""
     if dry_run:
         provider, model = "dryrun", None
+
+    if numbers:
+        from pathlib import Path
+
+        from rich.markup import escape
+
+        from agora.spread import refuse_a_transcript
+        try:
+            if repeat < 2:
+                raise ValueError("--json needs --repeat 2 or more; a single debate has no counts to write")
+            refuse_a_transcript(Path(numbers))  # now, not after the calls are paid for
+        except ValueError as exc:
+            console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+            sys.exit(1)
 
     from agora.evidence import EvidenceError, load_evidence
     try:
@@ -251,7 +270,7 @@ def run(
         ask_sources=ask_sources,
     )
     if repeat > 1:
-        _run_repeated(repeat, output, debate, make_replay, ask=not yes)
+        _run_repeated(repeat, output, debate, make_replay, numbers, ask=not yes)
         return
     report_path = run_debate(output_dir=output, **debate)
     if make_replay:
@@ -267,7 +286,9 @@ def _write_replay_of(report_path: str) -> None:
     console.print(f"  [bold green]✓[/bold green] Replay saved: [underline]{page}[/underline]")
 
 
-def _run_repeated(times: int, output: str, debate: dict, make_replay: bool, ask: bool) -> None:
+def _run_repeated(
+    times: int, output: str, debate: dict, make_replay: bool, numbers: Optional[str], ask: bool
+) -> None:
     """``agora run --repeat``: say what it costs, hold the debates, write the spread page."""
     from pathlib import Path
 
@@ -289,6 +310,12 @@ def _run_repeated(times: int, output: str, debate: dict, make_replay: bool, ask:
     console.print(f"  {what_it_takes(speakers, each, debate['dynamic'])}", highlight=False)
     if ask and not offline and not click.confirm("Continue?"):
         sys.exit(0)
+    if numbers:
+        try:
+            Path(numbers).parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:  # said before the first call, not after the last
+            console.print(f"[bold red]Error:[/bold red] cannot write {escape(numbers)}: {escape(str(exc))}")
+            sys.exit(1)
 
     folder = repeat_folder(output, debate["topic"])
     reports, stopped = repeat_debate(
@@ -304,7 +331,7 @@ def _run_repeated(times: int, output: str, debate: dict, make_replay: bool, ask:
             f"{len(reports)} finished run(s) are in {escape(str(folder))}."
         )
     if len(reports) > 1:
-        _print_spread([str(Path(report).with_suffix(".json")) for report in reports], None)
+        _print_spread([str(Path(report).with_suffix(".json")) for report in reports], None, numbers)
     if stopped is not None:
         sys.exit(1)
 
@@ -391,15 +418,15 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool,
         console.print(f"  [bold green]✓[/bold green] Numbers saved: [underline]{escape(numbers)}[/underline]")
 
 
-def _print_spread(files: list[str], output: Optional[str]) -> None:
-    """Write the spread page and print its numbers; a bad file ends the command with a message."""
+def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str]) -> None:
+    """Write the spread page (and the numbers file) and print its numbers; a bad file ends with a message."""
     from rich.markup import escape
 
     from agora.spread import counts_text, headline, notes, requests_note, requests_text, write_spread
 
     try:
-        path, spread = write_spread(files, output)
-    except ValueError as exc:
+        path, spread = write_spread(files, output, numbers)
+    except (ValueError, OSError) as exc:
         console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except (KeyError, TypeError) as exc:
@@ -417,6 +444,8 @@ def _print_spread(files: list[str], output: Optional[str]) -> None:
     for note in notes(spread):
         console.print(f"  [dim]{note}[/dim]", highlight=False)
     console.print(f"  [bold green]✓[/bold green] Spread saved: [underline]{escape(path)}[/underline]")
+    if numbers:
+        console.print(f"  [bold green]✓[/bold green] Numbers saved: [underline]{escape(numbers)}[/underline]")
 
 
 @cli.command(name="spread")
@@ -425,9 +454,13 @@ def _print_spread(files: list[str], output: Optional[str]) -> None:
     "-o", "--output", default=None,
     help="Where to write the HTML page (default: spread.html next to the first transcript).",
 )
-def spread_cmd(transcripts: tuple[str, ...], output: Optional[str]) -> None:
+@click.option(
+    "--json", "numbers", default=None, metavar="FILE", type=click.Path(dir_okay=False),
+    help="Also write the numbers behind the page to this JSON file, outside the folder of the transcripts.",
+)
+def spread_cmd(transcripts: tuple[str, ...], output: Optional[str], numbers: Optional[str]) -> None:
     """Show how much several runs of the same debate differ: closing stances and consensus range."""
-    _print_spread(list(transcripts), output)
+    _print_spread(list(transcripts), output, numbers)
 
 
 @cli.command(name="gallery")

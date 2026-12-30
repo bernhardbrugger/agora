@@ -163,3 +163,44 @@ def test_two_series_of_the_same_second_get_their_own_folder(tmp_path):
     folders = {repeat_folder(tmp_path, "Ban cars?") for _ in range(5)}
     assert len(folders) == 5
     assert all(json.dumps(f.name).startswith('"repeat_ban_cars_') for f in folders)
+
+
+def test_a_series_writes_its_numbers_outside_its_own_folder(run, tmp_path):
+    target = tmp_path / "out" / "numbers.json"
+    fake = Scripted(endings=("support", "oppose", "support"))
+    result = run(fake, "--agents", "Ann,Bob", "--rounds", "2", "--repeat", "3", "--yes", "--json", str(target))
+    assert result.exit_code == 0, result.output
+    assert "Numbers saved" in result.flat
+    numbers = json.loads(target.read_text(encoding="utf-8"))
+    (folder,) = tmp_path.glob("repeat_*")
+    assert (numbers["series"]["name"], numbers["series"]["runs"]) == (folder.name, 3)
+    assert [(s["name"], s["for"], s["against"]) for s in numbers["speakers"]] == [("Ann", 2, 1), ("Bob", 2, 1)]
+    assert {r["transcript"] for r in numbers["each_run"]} == {p.name for p in folder.glob("*.json")}
+
+
+@pytest.mark.parametrize("where, repeat, said", [
+    ("old.json", "2", "refusing to overwrite a transcript"),
+    ("old.json/numbers.json", "2", "cannot write"),  # its folder is a file
+    ("numbers.json", "1", "--json needs --repeat"),
+])
+def test_a_bad_place_for_the_numbers_is_refused_before_the_first_call(run, tmp_path, where, repeat, said):
+    old = tmp_path / "old.json"
+    old.write_text(json.dumps({"schema": "agora.transcript"}), encoding="utf-8")
+    before, fake = old.read_bytes(), Scripted()
+    result = run(fake, "--agents", "2", "--rounds", "2", "--repeat", repeat, "--yes", "--json", str(tmp_path / where))
+    assert result.exit_code == 1 and said in result.flat
+    assert fake.calls == 0
+    assert [p.name for p in tmp_path.iterdir()] == ["old.json"] and old.read_bytes() == before
+
+
+def test_no_to_the_cost_leaves_nothing_behind_for_the_numbers(run, tmp_path):
+    result = run(Scripted(), "--rounds", "2", "--repeat", "2", "--json", str(tmp_path / "out" / "n.json"), answer="n\n")
+    assert result.exit_code == 0 and not list(tmp_path.iterdir())
+
+
+def test_a_series_that_stops_early_writes_the_numbers_of_the_finished_runs(run, tmp_path):
+    target = tmp_path / "numbers.json"
+    fake = Scripted(fail_at=2 * model_calls(2, 2) + 1)
+    result = run(fake, "--agents", "2", "--rounds", "2", "--repeat", "5", "--yes", "--json", str(target))
+    assert result.exit_code == 1
+    assert json.loads(target.read_text(encoding="utf-8"))["series"]["runs"] == 2

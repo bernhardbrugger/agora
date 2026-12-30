@@ -19,10 +19,9 @@ from typing import Optional
 from agora.compare import _COMPARE_CSS, _topic_key
 from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.spread import (
-    _SPREAD_CSS, NO_POSITION, OUTCOMES_MEAN, STANCES, _phone_css, _range, _requests_row, _setup, _split,
-    _wrapping_table, build_spread,
+    _SPREAD_CSS, NO_POSITION, OUTCOMES_MEAN, STANCES, _check_numbers_target, _phone_css, _range, _request_numbers,
+    _requests_row, _setup, _setup_numbers, _split, _stance_numbers, _wrapping_table, _write_numbers, build_spread,
 )
-from agora.transcript import SCHEMA_ID as TRANSCRIPT_ID
 
 NUMBERS_ID = "agora.series_comparison"
 NUMBERS_VERSION = 1  # raise it when a reader of the --json file would break
@@ -492,38 +491,18 @@ def series_numbers(a: list[dict], b: list[dict], labels: tuple[str, str]) -> dic
     """
     c = build_series_comparison(a, b)
 
-    def series(t: dict, spread: dict, name: str) -> dict:
-        fmt, final = t.get("format"), spread["final"] or {}
-        return {
-            "name": name,
-            "topic": t["topic"],
-            "runs": spread["runs"],
-            "model": t["provider"],
-            "format": fmt["id"] if fmt else None,
-            "planned_rounds": t["planned_rounds"],
-            "asked_for_sources": bool(t.get("ask_sources")),
-            "canned": spread["canned"],
-            "differs_inside": spread["differs"],
-            "consensus_percent": {k: final.get(k) for k in ("low", "median", "high")},
-            "consensus_percent_each_run": spread["final_each"],
-        }
-
     def stances(side: Optional[dict]) -> Optional[dict]:
-        if side is None:
-            return None
-        return {"runs": side["runs"], **{s.replace(" ", "_"): side["counts"].get(s, 0) for s in (*STANCES, NO_POSITION)}}
+        return None if side is None else _stance_numbers(side)
 
     def answers(side: dict) -> Optional[dict]:
-        if not side["runs"]:
-            return None
-        return {"runs": side["runs"], "runs_with_a_request": side["runs_asked"], "claims": side["claims"], **side["counts"]}
+        return _request_numbers(side) if side["runs"] else None
 
     requests, test = c["source_requests"], c["consensus"]
     return {
         "schema": NUMBERS_ID,
         "schema_version": NUMBERS_VERSION,
         "series": {
-            key: series(t, spread, name)
+            key: _setup_numbers(t, spread, name)
             for key, t, spread, name in zip("ab", (a[0], b[0]), c["spreads"], labels)
         },
         "setup_differs": c["between"],
@@ -551,21 +530,6 @@ def series_numbers(a: list[dict], b: list[dict], labels: tuple[str, str]) -> dic
             *dict.fromkeys(t["format"]["disclaimer"] for t in (*a, *b) if t.get("format")), DISCLAIMER,
         ],
     }
-
-
-def _check_numbers_target(target: Path, page: Path, folders: list[Path]) -> None:
-    """Refuse a place for the numbers that would cost the user a debate, the page or the next comparison."""
-    if target.resolve() == page.resolve():
-        raise ValueError(f"the page and the numbers cannot both go to {target}")
-    if target.exists():
-        try:
-            data = json.loads(target.read_text(encoding="utf-8"))
-        except ValueError:  # not JSON, so no transcript
-            data = None
-        if isinstance(data, dict) and data.get("schema") == TRANSCRIPT_ID:
-            raise ValueError(f"refusing to overwrite a transcript: {target}")
-    if target.suffix.lower() == ".json" and target.resolve().parent in folders:
-        raise ValueError(f"{target} is inside a series, the next comparison would read it as a run; choose another folder")
 
 
 def _load_series(folder: Path) -> tuple[list[Path], list[dict]]:
@@ -613,7 +577,5 @@ def write_series_comparison(
         _check_numbers_target(Path(numbers_output), target, folders)  # before the page, so a refusal writes nothing
     _write_page(target, render_series_comparison(a, b, labels), *paths_a, *paths_b)
     if numbers_output:
-        text = json.dumps(series_numbers(a, b, labels), ensure_ascii=False, indent=2)
-        Path(numbers_output).parent.mkdir(parents=True, exist_ok=True)
-        Path(numbers_output).write_text(text + "\n", encoding="utf-8")
+        _write_numbers(Path(numbers_output), series_numbers(a, b, labels))
     return str(target), numbers

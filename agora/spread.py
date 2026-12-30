@@ -8,6 +8,7 @@ escapes every string from the transcripts.
 
 from __future__ import annotations
 
+import json
 from html import escape
 from pathlib import Path
 from statistics import median
@@ -17,6 +18,10 @@ from agora.claims import MAX_PER_SPEAKER
 from agora.compare import _COMPARE_CSS, _topic_key
 from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.scorecard import build_scorecard, latest_cruxes
+from agora.transcript import SCHEMA_ID as TRANSCRIPT_ID
+
+NUMBERS_ID = "agora.spread"
+NUMBERS_VERSION = 1  # raise it when a reader of the --json file would break
 
 STANCES = ("for", "against", "neutral")
 NO_POSITION = "no position"
@@ -382,12 +387,135 @@ def render_spread(transcripts: list[dict], labels: list[str]) -> str:
     return "\n".join(out) + "\n"
 
 
-def write_spread(files: list[str | Path], output: str | Path | None = None) -> tuple[str, dict]:
+def _setup_numbers(t: dict, spread: dict, name: Optional[str]) -> dict:
+    """One series as the --json files describe it; ``t`` is its first run."""
+    fmt, final = t.get("format"), spread["final"]
+    return {
+        "name": name,
+        "topic": t["topic"],
+        "runs": spread["runs"],
+        "model": t["provider"],
+        "format": fmt["id"] if fmt else None,
+        "planned_rounds": t["planned_rounds"],
+        "asked_for_sources": bool(t.get("ask_sources")),
+        "canned": spread["canned"],
+        "differs_inside": spread["differs"],
+        "consensus_percent": _percent_numbers(final),
+        "consensus_percent_each_run": spread["final_each"],
+    }
+
+
+def _percent_numbers(percent: Optional[dict]) -> dict:
+    return {k: percent and percent[k] for k in ("low", "median", "high")}
+
+
+def _stance_key(stance: str) -> str:
+    return stance.replace(" ", "_")
+
+
+def _stance_numbers(speaker: dict) -> dict:
+    return {
+        "runs": speaker["runs"],
+        **{_stance_key(s): speaker["counts"].get(s, 0) for s in (*STANCES, NO_POSITION)},
+    }
+
+
+def _request_numbers(speaker: dict) -> dict:
+    return {
+        "runs": speaker["runs"], "runs_with_a_request": speaker["runs_asked"], "claims": speaker["claims"],
+        **speaker["counts"],
+    }
+
+
+def spread_numbers(transcripts: list[dict], labels: list[str], name: Optional[str] = None) -> dict:
+    """What `--json` writes: the numbers of the page under stable keys, None where the page has nothing to say.
+
+    Keys that `agora compare --json` has too mean the same there. ``labels`` name the runs, ``name`` the series.
+    """
+    s = build_spread(transcripts)
+    requests = s["source_requests"]
+    return {
+        "schema": NUMBERS_ID,
+        "schema_version": NUMBERS_VERSION,
+        "series": _setup_numbers(transcripts[0], s, name),
+        "speakers": [
+            {
+                "name": x["name"],
+                **_stance_numbers(x),
+                "runs_with_a_changed_position": x["moved"],
+                "same_in_all_runs": x["always"],
+            }
+            for x in s["speakers"]
+        ],
+        "rounds": [
+            {"round": r["round"], "runs": r["held"], "consensus_percent": _percent_numbers(r["percent"])}
+            for r in s["rounds"]
+        ],
+        "source_requests": requests and {
+            "runs": requests["runs"],
+            "claims": requests["claims"],
+            "speakers": [
+                {
+                    "name": x["name"],
+                    **_request_numbers(x),
+                    "open_per_run": x["open_per_run"] and dict(zip(("low", "high"), x["open_per_run"])),
+                }
+                for x in requests["speakers"]
+            ],
+        },
+        "each_run": [
+            {
+                "transcript": label,
+                "rounds": len(t["rounds"]),
+                "consensus_percent": s["final_each"][i],
+                "closing": {x["name"]: x["closing"][i] and _stance_key(x["closing"][i]) for x in s["speakers"]},
+            }
+            for i, (label, t) in enumerate(zip(labels, transcripts))
+        ],
+        "could_still_differ": could_still_differ(s["runs"]),
+        "headline": headline(s),
+        "notes": notes(s),
+        "disclaimers": [
+            *dict.fromkeys(t["format"]["disclaimer"] for t in transcripts if t.get("format")), DISCLAIMER,
+        ],
+    }
+
+
+def refuse_a_transcript(target: Path) -> None:
+    """Raise ``ValueError`` when ``target`` is a saved debate, which the numbers must not replace."""
+    if target.exists():
+        try:
+            data = json.loads(target.read_text(encoding="utf-8"))
+        except ValueError:  # not JSON, so no transcript
+            data = None
+        if isinstance(data, dict) and data.get("schema") == TRANSCRIPT_ID:
+            raise ValueError(f"refusing to overwrite a transcript: {target}")
+
+
+def _check_numbers_target(target: Path, page: Path, folders: list[Path]) -> None:
+    """Refuse a place for the numbers that would cost the user a debate, the page or the next look at the series."""
+    if target.resolve() == page.resolve():
+        raise ValueError(f"the page and the numbers cannot both go to {target}")
+    refuse_a_transcript(target)
+    if target.suffix.lower() == ".json" and target.resolve().parent in folders:
+        raise ValueError(f"{target} is inside a series, it would be read as a run the next time; choose another folder")
+
+
+def _write_numbers(target: Path, numbers: dict) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(numbers, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def write_spread(
+    files: list[str | Path], output: str | Path | None = None, numbers_output: str | Path | None = None
+) -> tuple[str, dict]:
     """Read the transcripts of one repeated debate; return the page's path and the numbers.
 
-    The page goes next to the first transcript as ``spread.html`` unless ``output`` is given.
+    The page goes next to the first transcript as ``spread.html`` unless ``output`` is given;
+    ``numbers_output`` also writes `spread_numbers` to a JSON file.
     Raises ``ValueError`` for fewer than two files, for a file given twice, for a file that is no
-    transcript and for different topics.
+    transcript, for different topics, and for a ``numbers_output`` that is a transcript, the page itself
+    or a ``.json`` file in the folder of a transcript.
     """
     paths = [Path(f) for f in files]
     if len(paths) < 2:
@@ -401,7 +529,14 @@ def write_spread(files: list[str | Path], output: str | Path | None = None) -> t
     for path, t in zip(paths[1:], transcripts[1:]):
         if _topic_key(t["topic"]) != _topic_key(transcripts[0]["topic"]):
             raise ValueError(f"{path} is about {t['topic']!r}, {paths[0]} about {transcripts[0]['topic']!r}")
-    page = render_spread(transcripts, [p.name for p in paths])
+    labels = [p.name for p in paths]
+    page = render_spread(transcripts, labels)
     target = Path(output) if output else paths[0].with_name("spread.html")
+    folders = list(dict.fromkeys(p.resolve().parent for p in paths))
+    if numbers_output:
+        _check_numbers_target(Path(numbers_output), target, folders)  # before the page, so a refusal writes nothing
     _write_page(target, page, *paths)
+    if numbers_output:
+        name = folders[0].name if len(folders) == 1 else None
+        _write_numbers(Path(numbers_output), spread_numbers(transcripts, labels, name))
     return str(target), build_spread(transcripts)

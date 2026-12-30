@@ -18,6 +18,9 @@ reconstructed from the git history.
   of each speaker, the final consensus and the file name, instead of a table up to four times as wide as the screen.
 
 ### Added
+- `agora spread ... --json FILE` and `agora run --repeat N --json FILE` also write the numbers of one series (stances per
+  speaker, consensus per round, source requests, every run) to a JSON file. Keys shared with `agora compare --json` have
+  the same name and meaning. A FILE that is a transcript is refused before the first model call.
 - `agora compare FOLDER FOLDER --json FILE` also writes the numbers behind the page (counts, corrected p-values, consensus
   scores, source requests, setup) to a JSON file, for a table or chart over several comparisons. The keys are in the
   README. It refuses to overwrite a transcript or to put the file among the runs of a series.
