@@ -508,7 +508,25 @@ def list_providers_cmd() -> None:
         console.print()
 
 
+def _make_output_encodable() -> None:
+    """Keep a debate from dying on an emoji that the output cannot encode.
+
+    On Windows, output sent to a file or a pipe uses the ANSI code page (cp1252 and the like), which has no emoji.
+    Such output becomes UTF-8, like the report files. An encoding the user chose (PYTHONIOENCODING) and the encoding
+    of a terminal stay as they are; characters they lack are replaced.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("_", "-")
+        if not hasattr(stream, "reconfigure") or encoding in ("utf-8", "utf8"):
+            continue
+        if not stream.isatty() and not os.environ.get("PYTHONIOENCODING"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        elif stream.errors == "strict":
+            stream.reconfigure(errors="replace")
+
+
 def main() -> None:
+    _make_output_encodable()
     cli()
 
 

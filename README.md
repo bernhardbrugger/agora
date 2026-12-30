@@ -657,15 +657,16 @@ Or add Python's Scripts directory to your PATH:
 python -c "import site; print(site.getusersitepackages().replace('site-packages','Scripts'))"
 ```
 
-### Unicode/encoding errors (Windows)
+### Garbled characters in redirected output (Windows)
 
-```bash
-# Command Prompt
-set PYTHONIOENCODING=utf-8
+`agora run ... > debate.txt` writes UTF-8, also on Windows, so open the file as UTF-8. Windows PowerShell 5.1 decodes the
+output of a program itself before it writes the file; tell it to expect UTF-8 first:
 
-# PowerShell
-$env:PYTHONIOENCODING="utf-8"
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 ```
+
+If you set `PYTHONIOENCODING`, agora keeps that encoding and prints `?` for characters it lacks.
 
 ### API key not found
 

@@ -6,6 +6,11 @@ reconstructed from the git history.
 
 ## [Unreleased]
 
+### Fixed
+- On Windows, `agora run ... > file` and other redirected or piped output no longer ends with a `UnicodeEncodeError` on the
+  first emoji: such output is UTF-8 now, without setting `PYTHONIOENCODING`. An encoding set there is kept, and
+  characters it lacks are printed as `?`.
+
 ### Changed
 - The page of `agora compare FOLDER FOLDER` fits a phone: below 640 px each row wraps, with series A and B side by side
   under the speaker, instead of a table that hides B until it is scrolled sideways. Wider screens look as before.

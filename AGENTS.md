@@ -14,7 +14,7 @@ python -m agora run --topic "Should cities ban cars?" --preset investment_styles
 
 `--dry-run` (or `--provider dryrun`) uses canned offline replies: no key, no cost. Use it for every manual check,
 README example and demo. CI runs `pytest` on Linux and Windows with Python 3.9 and 3.13, so do not use syntax newer
-than 3.9. On Windows, set `PYTHONIOENCODING=utf-8` when piping the output.
+than 3.9. Piped output is UTF-8 on every system (`_make_output_encodable` in `cli.py`).
 
 ## Layout
 
