@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+import sys
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from typing import Iterator, Optional
 
 import click
@@ -37,7 +38,9 @@ def alert(message: str, **options) -> None:
 
 def confirm(question: str) -> bool:
     """Ask yes or no, on the same stream as ``alert``."""
-    return click.confirm(question, err=_paths_only)
+    # click 8.1 (the newest for Python 3.9) prints a space to stdout even with err=True
+    with redirect_stdout(sys.stderr) if _paths_only else nullcontext():
+        return click.confirm(question, err=_paths_only)
 
 
 # ── Phase metadata ────────────────────────────────────────────────────────────
