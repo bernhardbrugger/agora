@@ -79,10 +79,10 @@ def print_header(
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="bold dim", justify="right")
     grid.add_column()
-    grid.add_row("Topic", f"[bold]{topic}[/bold]")
-    grid.add_row("Participants", ", ".join(agent_names))
+    grid.add_row("Topic", f"[bold]{escape(topic)}[/bold]")
+    grid.add_row("Participants", escape(", ".join(agent_names)))
     grid.add_row("Rounds", str(rounds))
-    grid.add_row("Model", model)
+    grid.add_row("Model", escape(model))
     console.print(grid)
 
     console.print()
@@ -115,7 +115,7 @@ def print_round_header(round_num: int, total_rounds: int, phase: str = "rebuttal
 
 def _agent_panel_title(agent_name: str, phase: str) -> str:
     label = _PHASE_LABELS.get(phase, "")
-    title = f"[bold]{agent_name}[/bold]"
+    title = f"[bold]{escape(agent_name)}[/bold]"
     if label:
         title += f"  [dim]{label}[/dim]"
     return title
@@ -204,7 +204,7 @@ def print_agent_response_stream(
 
 def print_thinking(name: str) -> None:
     """Show a brief 'thinking' indicator."""
-    console.print(f"  [dim]⏳ {name} is thinking...[/dim]")
+    console.print(f"  [dim]⏳ {escape(name)} is thinking...[/dim]")
 
 
 def print_moderator_intervention(prompt: str, round_num: int) -> None:

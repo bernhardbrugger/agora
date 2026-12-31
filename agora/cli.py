@@ -366,7 +366,7 @@ def replay_cmd(transcript: str, output: Optional[str]) -> None:
     except (KeyError, TypeError) as exc:
         console.print(f"[bold red]Error:[/bold red] {escape(transcript)} is missing a field the replay needs: {escape(str(exc))}")
         sys.exit(1)
-    console.print(f"  [bold green]✓[/bold green] Replay saved: [underline]{path}[/underline]")
+    console.print(f"  [bold green]✓[/bold green] Replay saved: [underline]{escape(str(path))}[/underline]")
 
 
 @cli.command(name="compare")
@@ -482,7 +482,7 @@ def gallery_cmd(output: str) -> None:
 
     paths = build_gallery(output)
     for path in paths:
-        console.print(f"  [bold green]✓[/bold green] {path}")
+        console.print(f"  [bold green]✓[/bold green] {escape(str(path))}")
     console.print("[dim]Speeches are canned --dry-run placeholder text; the pages show the layout.[/dim]")
 
 
@@ -498,8 +498,8 @@ def list_presets_cmd() -> None:
     for name in presets:
         data = load_preset(name)
         agents_str = ", ".join(a["name"] for a in data.get("agents", []))
-        console.print(f"  [cyan bold]{name}[/cyan bold] — {data.get('name', name)}")
-        console.print(f"  [dim]  {agents_str}[/dim]")
+        console.print(f"  [cyan bold]{escape(name)}[/cyan bold] — {escape(data.get('name', name))}")
+        console.print(f"  [dim]  {escape(agents_str)}[/dim]")
         console.print()
 
 

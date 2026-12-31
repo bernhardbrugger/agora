@@ -7,6 +7,8 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Fixed
+- A topic, a speaker's name or a folder with square brackets is shown as typed in the terminal. Until now `[red]` was
+  left out, and `[/b]` in a topic or a name ended `agora run` with a `MarkupError` before the first round.
 - An API error or a wrong option value with square brackets is shown as it is. Until now `limit [requests] hit` lost the
   word in brackets, and `[/b]` ended the command with a `MarkupError` instead of the message.
 - `agora run --repeat N` writes the spread page of the finished runs also when a run fails or is stopped with Ctrl+C while
