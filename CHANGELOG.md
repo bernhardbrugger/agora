@@ -7,6 +7,9 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Fixed
+- When the page is written but the `--json` file cannot be, `agora spread`, `compare` and `run --repeat` show the results
+  and the path of the page before the error; the exit code stays 1. Until now only the error appeared, also after a paid
+  series, and nothing said that the page was there.
 - `--json FILE` of `agora run --repeat`, `spread` and `compare` refuses a `.json` file inside the folder of any finished
   series, `agora run` before the first model call. Until now only the folders just being read were protected, and a
   numbers file among the runs of another series ended the next comparison of that series with an error.

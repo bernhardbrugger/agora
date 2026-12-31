@@ -514,7 +514,7 @@ def _is_series(folder: Path) -> bool:
 
 def refuse_a_harmful_place(target: Path) -> None:
     """Raise ``ValueError`` when numbers in ``target`` would replace a saved debate or spoil a finished series."""
-    if target.exists():
+    if target.is_file():  # a folder there cannot hold a debate; writing fails later, after the page
         try:
             data = json.loads(target.read_text(encoding="utf-8"))
         except ValueError:  # not JSON, so no transcript
@@ -534,9 +534,20 @@ def _check_numbers_target(target: Path, page: Path, folders: list[Path]) -> None
         raise ValueError(_INSIDE_A_SERIES.format(target))
 
 
-def _write_numbers(target: Path, numbers: dict) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(numbers, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+class NumbersNotWritten(OSError):
+    """The page is finished, the numbers file could not be written; ``written`` is what the call would have returned."""
+
+    def __init__(self, target: Path, reason: OSError, written: tuple[str, dict]):
+        super().__init__(f"the page is written, but not the numbers: cannot write {target}: {reason}")
+        self.written = written
+
+
+def _write_numbers(target: Path, numbers: dict, written: tuple[str, dict]) -> None:
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(numbers, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise NumbersNotWritten(target, exc, written) from exc
 
 
 def write_spread(
@@ -548,7 +559,8 @@ def write_spread(
     ``numbers_output`` also writes `spread_numbers` to a JSON file.
     Raises ``ValueError`` for fewer than two files, for a file given twice, for a file that is no
     transcript, for different topics, and for a ``numbers_output`` that is a transcript, the page itself
-    or a ``.json`` file in the folder of a transcript or of any other series.
+    or a ``.json`` file in the folder of a transcript or of any other series; `NumbersNotWritten`
+    when only the page could be written.
     """
     paths = [Path(f) for f in files]
     if len(paths) < 2:
@@ -569,7 +581,8 @@ def write_spread(
     if numbers_output:
         _check_numbers_target(Path(numbers_output), target, folders)  # before the page, so a refusal writes nothing
     _write_page(target, page, *paths)
+    written = str(target), build_spread(transcripts)
     if numbers_output:
         name = folders[0].name if len(folders) == 1 else None
-        _write_numbers(Path(numbers_output), spread_numbers(transcripts, labels, name))
-    return str(target), build_spread(transcripts)
+        _write_numbers(Path(numbers_output), spread_numbers(transcripts, labels, name), written)
+    return written

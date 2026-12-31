@@ -560,7 +560,8 @@ def write_series_comparison(
     Raises ``ValueError`` for the same folder twice, for a folder with fewer than two transcripts,
     for a file that is no transcript, for mixed topics inside a series, and for two different topics
     unless ``any_topic`` is set (the page then says so), and for a ``numbers_output`` that is a
-    transcript, the page itself or a ``.json`` file inside one of the two folders or any other series.
+    transcript, the page itself or a ``.json`` file inside one of the two folders or any other series;
+    `NumbersNotWritten` when only the page could be written.
     """
     folders = [Path(first).resolve(), Path(second).resolve()]
     if folders[0] == folders[1]:
@@ -577,5 +578,5 @@ def write_series_comparison(
         _check_numbers_target(Path(numbers_output), target, folders)  # before the page, so a refusal writes nothing
     _write_page(target, render_series_comparison(a, b, labels), *paths_a, *paths_b)
     if numbers_output:
-        _write_numbers(Path(numbers_output), series_numbers(a, b, labels))
+        _write_numbers(Path(numbers_output), series_numbers(a, b, labels), (str(target), numbers))
     return str(target), numbers

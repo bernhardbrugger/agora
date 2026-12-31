@@ -408,16 +408,19 @@ def compare_cmd(
 
     from agora.compare import write_comparison
     from agora.series import headline, notes, requests_note, result_text, write_series_comparison
-    from agora.spread import requests_text
+    from agora.spread import NumbersNotWritten, requests_text
 
     if quiet:
         _print_only_paths()
-    series = None
+    series = failed = None
     try:
         if Path(first).is_dir() != Path(second).is_dir():
             raise ValueError("give two transcripts or two folders, not one of each")
         if Path(first).is_dir():
-            path, series = write_series_comparison(first, second, output, any_topic, numbers)
+            try:
+                path, series = write_series_comparison(first, second, output, any_topic, numbers)
+            except NumbersNotWritten as exc:
+                (path, series), failed = exc.written, exc
             summary = headline(series)
         elif numbers:
             raise ValueError("--json needs two folders; two single debates have no counts or tests to write")
@@ -444,15 +447,28 @@ def compare_cmd(
             renderer.console.print(f"  [dim]{note}[/dim]", highlight=False)
     renderer.print_saved_line(path, "Comparison")
     if numbers:
-        renderer.print_saved_line(numbers, "Numbers")
+        _print_numbers_line(numbers, failed)
+
+
+def _print_numbers_line(numbers: str, failed: Optional[OSError]) -> None:
+    """The last line of a page with ``--json``: the numbers file, or why only the page above it was written."""
+    if failed:
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(failed))}")
+        sys.exit(1)
+    renderer.print_saved_line(numbers, "Numbers")
 
 
 def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str]) -> None:
     """Write the spread page (and the numbers file) and print its numbers; a bad file ends with a message."""
-    from agora.spread import counts_text, headline, notes, requests_note, requests_text, write_spread
+    from agora.spread import (
+        NumbersNotWritten, counts_text, headline, notes, requests_note, requests_text, write_spread,
+    )
 
+    failed = None
     try:
         path, spread = write_spread(files, output, numbers)
+    except NumbersNotWritten as exc:
+        (path, spread), failed = exc.written, exc
     except (ValueError, OSError) as exc:
         renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
@@ -472,7 +488,7 @@ def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str
         renderer.console.print(f"  [dim]{note}[/dim]", highlight=False)
     renderer.print_saved_line(path, "Spread")
     if numbers:
-        renderer.print_saved_line(numbers, "Numbers")
+        _print_numbers_line(numbers, failed)
 
 
 @cli.command(name="spread")
