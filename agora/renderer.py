@@ -21,10 +21,22 @@ _paths_only = False
 
 @contextmanager
 def paths_only() -> Iterator[None]:
-    """``agora run --quiet``: stdout gets the path of every saved file and nothing else, alerts go to stderr."""
+    """``--quiet``: stdout gets the path of every saved file and nothing else, alerts go to stderr."""
     global console, _paths_only
     before = console, _paths_only
     console, _paths_only = Console(quiet=True), True
+    try:
+        yield
+    finally:
+        console, _paths_only = before
+
+
+@contextmanager
+def silenced() -> Iterator[None]:
+    """Print nothing at all, not even a path, for debates whose files are only steps to another one."""
+    global console, _paths_only
+    before = console, _paths_only
+    console, _paths_only = Console(quiet=True), False
     try:
         yield
     finally:
@@ -304,9 +316,10 @@ def print_saved(path: str, label: str = "Report") -> None:
     console.print()
 
 
-def print_saved_line(path: str, label: str) -> None:
+def print_saved_line(path: str, label: str = "") -> None:
     """One finished file; with ``paths_only`` just its path, at once, so that a later failure cannot lose it."""
     if _paths_only:
         click.echo(path)
     else:
-        console.print(f"  [bold green]✓[/bold green] {label} saved: [underline]{escape(str(path))}[/underline]")
+        said = f"{label} saved: [underline]{escape(str(path))}[/underline]" if label else escape(str(path))
+        console.print(f"  [bold green]✓[/bold green] {said}")

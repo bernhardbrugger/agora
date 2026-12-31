@@ -31,6 +31,17 @@ MODEL_HELP = """Model to use (provider-specific):
   Grok:      grok (default), grok-mini"""
 
 
+_quiet_option = click.option(
+    "--quiet", "-q", is_flag=True, default=False,
+    help="Print only the paths of the written files, one per line. Errors go to stderr.",
+)
+
+
+def _print_only_paths() -> None:
+    """``--quiet``, until the command ends."""
+    click.get_current_context().with_resource(renderer.paths_only())
+
+
 @click.group()
 @click.version_option(package_name="agora-debate")
 def cli():
@@ -157,7 +168,7 @@ def run(
 ) -> None:
     """Run a structured multi-agent debate on any topic."""
     if quiet:
-        click.get_current_context().with_resource(renderer.paths_only())
+        _print_only_paths()
     if dry_run:
         provider, model = "dryrun", None
 
@@ -354,19 +365,22 @@ def _run_repeated(
     "-o", "--output", default=None,
     help="Where to write the HTML page (default: next to the transcript, .html).",
 )
-def replay_cmd(transcript: str, output: Optional[str]) -> None:
+@_quiet_option
+def replay_cmd(transcript: str, output: Optional[str], quiet: bool) -> None:
     """Turn a saved JSON transcript into a self-contained HTML replay page."""
     from agora.replay import write_replay
 
+    if quiet:
+        _print_only_paths()
     try:
         path = write_replay(transcript, output)
     except (ValueError, OSError) as exc:  # the message already names the file
-        console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except (KeyError, TypeError) as exc:
-        console.print(f"[bold red]Error:[/bold red] {escape(transcript)} is missing a field the replay needs: {escape(str(exc))}")
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(transcript)} is missing a field the replay needs: {escape(str(exc))}")
         sys.exit(1)
-    console.print(f"  [bold green]✓[/bold green] Replay saved: [underline]{escape(str(path))}[/underline]")
+    renderer.print_saved_line(path, "Replay")
 
 
 @cli.command(name="compare")
@@ -381,7 +395,10 @@ def replay_cmd(transcript: str, output: Optional[str]) -> None:
     "--json", "numbers", default=None, metavar="FILE", type=click.Path(dir_okay=False),
     help="With two folders: also write the numbers behind the page to this JSON file.",
 )
-def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool, numbers: Optional[str]) -> None:
+@_quiet_option
+def compare_cmd(
+    first: str, second: str, output: Optional[str], any_topic: bool, numbers: Optional[str], quiet: bool
+) -> None:
     """Compare two debates on the same topic on one HTML page: two JSON transcripts side by side.
 
     Give two folders instead (each from `agora run --repeat`) to compare two series: exact tests then say
@@ -393,6 +410,8 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool,
     from agora.series import headline, notes, requests_note, result_text, write_series_comparison
     from agora.spread import requests_text
 
+    if quiet:
+        _print_only_paths()
     series = None
     try:
         if Path(first).is_dir() != Path(second).is_dir():
@@ -405,27 +424,27 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool,
         else:
             path, summary = write_comparison(first, second, output, any_topic)
     except (ValueError, OSError) as exc:
-        console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except (KeyError, TypeError) as exc:
-        console.print(f"[bold red]Error:[/bold red] a transcript is missing a field the comparison needs: {escape(str(exc))}")
+        renderer.alert(f"[bold red]Error:[/bold red] a transcript is missing a field the comparison needs: {escape(str(exc))}")
         sys.exit(1)
-    console.print(f"  {summary}", highlight=False)
+    renderer.console.print(f"  {summary}", highlight=False)
     if series:
         for speaker in series["speakers"]:
-            console.print(f"  {escape(speaker['name'])}: {result_text(speaker)}", highlight=False)
-        console.print(f"  Final consensus: {result_text(series['consensus'])}", highlight=False)
+            renderer.console.print(f"  {escape(speaker['name'])}: {result_text(speaker)}", highlight=False)
+        renderer.console.print(f"  Final consensus: {result_text(series['consensus'])}", highlight=False)
         if series["source_requests"]:
-            console.print("  When asked for a source:", highlight=False)
+            renderer.console.print("  When asked for a source:", highlight=False)
             for speaker in series["source_requests"]["speakers"]:
                 for label, side in zip("AB", speaker["sides"]):
-                    console.print(f"    {escape(speaker['name'])}, {label}: {requests_text(side)}", highlight=False)
-            console.print(f"  [dim]{requests_note(series)}[/dim]", highlight=False)
+                    renderer.console.print(f"    {escape(speaker['name'])}, {label}: {requests_text(side)}", highlight=False)
+            renderer.console.print(f"  [dim]{requests_note(series)}[/dim]", highlight=False)
         for note in notes(series):
-            console.print(f"  [dim]{note}[/dim]", highlight=False)
-    console.print(f"  [bold green]✓[/bold green] Comparison saved: [underline]{escape(path)}[/underline]")
+            renderer.console.print(f"  [dim]{note}[/dim]", highlight=False)
+    renderer.print_saved_line(path, "Comparison")
     if numbers:
-        console.print(f"  [bold green]✓[/bold green] Numbers saved: [underline]{escape(numbers)}[/underline]")
+        renderer.print_saved_line(numbers, "Numbers")
 
 
 def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str]) -> None:
@@ -466,8 +485,11 @@ def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str
     "--json", "numbers", default=None, metavar="FILE", type=click.Path(dir_okay=False),
     help="Also write the numbers behind the page to this JSON file, outside the folder of the transcripts.",
 )
-def spread_cmd(transcripts: tuple[str, ...], output: Optional[str], numbers: Optional[str]) -> None:
+@_quiet_option
+def spread_cmd(transcripts: tuple[str, ...], output: Optional[str], numbers: Optional[str], quiet: bool) -> None:
     """Show how much several runs of the same debate differ: closing stances and consensus range."""
+    if quiet:
+        _print_only_paths()
     _print_spread(list(transcripts), output, numbers)
 
 
@@ -476,18 +498,21 @@ def spread_cmd(transcripts: tuple[str, ...], output: Optional[str], numbers: Opt
     "-o", "--output", default="gallery", show_default=True, metavar="DIR",
     help="Directory for index.html and one replay page per sample.",
 )
-def gallery_cmd(output: str) -> None:
+@_quiet_option
+def gallery_cmd(output: str, quiet: bool) -> None:
     """Build the sample gallery offline: one dry-run replay per format and an index page."""
     from agora.gallery import build_gallery
 
+    if quiet:
+        _print_only_paths()
     try:
         paths = build_gallery(output)
     except OSError as exc:
-        console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     for path in paths:
-        console.print(f"  [bold green]✓[/bold green] {escape(str(path))}")
-    console.print("[dim]Speeches are canned --dry-run placeholder text; the pages show the layout.[/dim]")
+        renderer.print_saved_line(path)
+    renderer.console.print("[dim]Speeches are canned --dry-run placeholder text; the pages show the layout.[/dim]")
 
 
 @cli.command(name="presets")

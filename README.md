@@ -579,6 +579,12 @@ agora run --topic "Topic" --preset neutral --no-stream
 # and --json add). Errors, warnings and the question about the cost go to stderr; a paid series still asks without --yes.
 agora run --topic "Topic" --preset neutral --quiet
 
+# replay, compare, spread and gallery take --quiet too, so one command can feed the next: hold two debates that differ in
+# one setting and compare them; the only output is the path of the page (bash; add --dry-run to try it for free)
+a=$(agora run --topic "Topic" --preset neutral --rounds 3 --quiet | grep '\.json')
+b=$(agora run --topic "Topic" --preset neutral --rounds 4 --quiet | grep '\.json')
+agora compare "$a" "$b" --quiet
+
 # Use a specific model
 agora run --topic "Topic" --preset startup_team --model opus
 agora run --topic "Topic" --preset neutral --provider openai --model luna

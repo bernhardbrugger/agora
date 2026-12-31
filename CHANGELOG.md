@@ -26,6 +26,8 @@ reconstructed from the git history.
   of each speaker, the final consensus and the file name, instead of a table up to four times as wide as the screen.
 
 ### Added
+- `agora replay`, `compare`, `spread` and `gallery` take `--quiet` (`-q`) as well: only the paths of the written files on
+  stdout, errors on stderr, so the output of one command can be the input of the next.
 - `agora run --quiet` (`-q`) prints only the paths of the files it wrote, one per line, so a script can pick them up.
   Warnings, errors and the question about the cost of a paid series go to stderr; exit codes are the same as without it.
 - `agora spread ... --json FILE` and `agora run --repeat N --json FILE` also write the numbers of one series (stances per

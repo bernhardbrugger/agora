@@ -1,8 +1,9 @@
-"""`agora run --quiet`: stdout is the list of written files, everything a person must read goes to stderr."""
+"""`--quiet`: stdout is the list of written files, everything a person must read goes to stderr."""
 
 from __future__ import annotations
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from agora.cli import cli
 from agora.providers.base import LLMProvider
 from agora.repeat import model_calls
 from test_repeat import Scripted
+from test_spread import AGAINST, FOR, _debate, _save
 
 PER_RUN = model_calls(2, 2)
 
@@ -128,3 +130,75 @@ def test_a_real_process_can_be_piped(tmp_path):
     paths = [Path(line) for line in done.stdout.decode("utf-8").splitlines()]
     assert "Übergänge" in paths[0].name or "übergänge" in paths[0].name
     assert set(paths) == _files(tmp_path)
+
+
+@pytest.fixture
+def series(tmp_path):
+    """Two folders with two debates each, as `agora run --repeat 2` leaves them."""
+    folders = []
+    for name, stance in (("a", FOR), ("b", AGAINST)):
+        (tmp_path / "in" / name).mkdir(parents=True)
+        _save(tmp_path / "in" / name, [_debate([{"Bull": stance}], [0.5])] * 2)
+        folders.append(tmp_path / "in" / name)
+    return folders
+
+
+def _run(capsys, *args):
+    with pytest.raises(SystemExit) as end:
+        cli([str(arg) for arg in args])
+    out, err = capsys.readouterr()
+    return end.value.code or 0, out.splitlines(), " ".join(err.split())
+
+
+COMMANDS = {
+    "replay": lambda a, b, out: ["replay", a / "run1.json", "-o", out / "page.html"],
+    "compare": lambda a, b, out: ["compare", a / "run1.json", b / "run1.json", "-o", out / "page.html"],
+    "compare folders": lambda a, b, out: ["compare", a, b, "-o", out / "page.html", "--json", out / "n.json"],
+    "spread": lambda a, b, out: ["spread", a / "run1.json", a / "run2.json", "-o", out / "page.html",
+                                 "--json", out / "n.json"],
+    "gallery": lambda a, b, out: ["gallery", "-o", out],
+}
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_every_command_that_writes_pages_prints_their_paths_and_nothing_else(series, tmp_path, capsys, command):
+    out = tmp_path / "out"
+    code, lines, err = _run(capsys, *COMMANDS[command](*series, out), "--quiet")
+    assert (code, err) == (0, "")
+    assert len(lines) == len(set(lines)) > 0 and {Path(line) for line in lines} == _files(out)
+    # the same files are named without the switch, among what a person wants to read
+    code, said, err = _run(capsys, *COMMANDS[command](*series, out))
+    assert (code, err) == (0, "")
+    assert all(Path(line).name in "".join(said) for line in lines) and "✓" in "".join(said)
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_every_command_that_writes_pages_says_errors_on_stderr(series, tmp_path, capsys, command):
+    (tmp_path / "out").write_text("a file, not a folder", encoding="utf-8")
+    code, lines, err = _run(capsys, *COMMANDS[command](*series, tmp_path / "out"), "--quiet")
+    assert (code, lines) == (1, []) and err.startswith("Error:")
+
+
+@pytest.mark.parametrize("command", ["replay", "compare", "spread"])
+def test_a_transcript_with_a_missing_field_is_said_on_stderr(series, tmp_path, capsys, command):
+    for path in _files(tmp_path):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["agents"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+    code, lines, err = _run(capsys, *COMMANDS[command](*series, tmp_path / "out"), "-q")
+    assert (code, lines) == (1, []) and err.startswith("Error:") and "missing a field" in err
+
+
+def test_the_transcript_of_one_command_is_the_input_of_the_next(tmp_path):
+    def agora(*args):
+        done = subprocess.run([sys.executable, "-m", "agora", *args, "--quiet"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, timeout=120)
+        assert (done.returncode, done.stderr) == (0, b"")
+        return done.stdout.decode("utf-8").splitlines()
+
+    def debate():
+        paths = agora("run", "--topic", "T", "--agents", "2", "--rounds", "2", "--dry-run", "--output", str(tmp_path))
+        return next(path for path in paths if path.endswith(".json"))
+
+    [page] = agora("compare", debate(), debate())
+    assert "<html" in Path(page).read_text(encoding="utf-8")

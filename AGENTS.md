@@ -29,7 +29,7 @@ than 3.9. Piped output is UTF-8 on every system (`_make_output_encodable` in `cl
 | `agora/claims.py` | `--ask-sources`: which claims of the last round are asked about and the fixed request text; the answers (`CLAIM C1:` lines) are read in `scorecard.py`; makes no model call |
 | `agora/moderator.py` | moderator interventions (a bare `NONE` reply means "no intervention") |
 | `agora/providers/` | Anthropic, OpenAI, Gemini, Grok and the offline `dryrun` provider |
-| `agora/renderer.py` | terminal output; with `agora run --quiet` (`paths_only`) stdout is only the paths of the written files, so print errors, warnings and questions with `alert` and `confirm` and a finished file with `print_saved_line` |
+| `agora/renderer.py` | terminal output; with `--quiet` (`paths_only`; every command that writes a file has it) stdout is only the paths of the written files, so print errors, warnings and questions with `alert` and `confirm`, a finished file with `print_saved_line` and everything else with `renderer.console`; debates that are only a step to another file run inside `silenced` |
 | `agora/gallery.py` | `agora gallery`: one offline dry-run replay per sample in `SAMPLES` (every format, one preset) plus `index.html`; sample topics name no companies and no real persons; same CSP and escaping as a replay |
 | `agora/replay.py` | `agora replay`: transcript -> one static HTML page; every string escaped (model output is untrusted), a CSP that blocks all network loads, no external scripts, fonts or images |
 | `agora/compare.py` | `agora compare`: two transcripts of one topic -> one static HTML page, computed without a model; same CSP and escaping as a replay |

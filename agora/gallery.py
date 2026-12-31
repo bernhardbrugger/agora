@@ -96,8 +96,6 @@ def render_index(entries: list[dict]) -> str:
 
 def build_gallery(output_dir: str | Path, samples: Optional[list[dict]] = None) -> list[str]:
     """Run every sample offline, write its replay page and the index; return the written paths."""
-    from rich.console import Console
-
     from agora import renderer
     from agora.debate import run_debate
     from agora.evidence import cards_from_texts
@@ -108,37 +106,32 @@ def build_gallery(output_dir: str | Path, samples: Optional[list[dict]] = None) 
     out.mkdir(parents=True, exist_ok=True)
     written: list[str] = []
     entries: list[dict] = []
-    previous_console = renderer.console
-    renderer.console = Console(quiet=True)  # four debates of terminal output would bury the result
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            for sample in samples if samples is not None else SAMPLES:
-                agent_configs, rounds, debate_format = resolve_request(
-                    sample["topic"], sample.get("preset"), sample.get("format"), rounds=sample.get("rounds")
-                )
-                report = run_debate(
-                    topic=sample["topic"],
-                    agent_configs=agent_configs,
-                    rounds=rounds,
-                    provider_name="dryrun",
-                    output_dir=tmp,
-                    stream=False,
-                    debate_format=debate_format,
-                    evidence=cards_from_texts(sample.get("evidence", [])) or None,
-                )
-                transcript = Path(report).with_suffix(".json")
-                page = write_replay(transcript, out / f"{sample['slug']}.html")
-                written.append(page)
-                t = load_transcript(transcript)
-                entries.append({
-                    "href": f"{sample['slug']}.html",
-                    "topic": sample["topic"],
-                    "label": _sample_label(sample),
-                    "rounds": len(t["rounds"]),
-                    "agents": [a["name"] for a in t["agents"]],
-                })
-    finally:
-        renderer.console = previous_console
+    with renderer.silenced(), tempfile.TemporaryDirectory() as tmp:  # four debates of output would bury the result
+        for sample in samples if samples is not None else SAMPLES:
+            agent_configs, rounds, debate_format = resolve_request(
+                sample["topic"], sample.get("preset"), sample.get("format"), rounds=sample.get("rounds")
+            )
+            report = run_debate(
+                topic=sample["topic"],
+                agent_configs=agent_configs,
+                rounds=rounds,
+                provider_name="dryrun",
+                output_dir=tmp,
+                stream=False,
+                debate_format=debate_format,
+                evidence=cards_from_texts(sample.get("evidence", [])) or None,
+            )
+            transcript = Path(report).with_suffix(".json")
+            page = write_replay(transcript, out / f"{sample['slug']}.html")
+            written.append(page)
+            t = load_transcript(transcript)
+            entries.append({
+                "href": f"{sample['slug']}.html",
+                "topic": sample["topic"],
+                "label": _sample_label(sample),
+                "rounds": len(t["rounds"]),
+                "agents": [a["name"] for a in t["agents"]],
+            })
     index = out / "index.html"
     index.write_text(render_index(entries), encoding="utf-8")
     written.append(str(index))
