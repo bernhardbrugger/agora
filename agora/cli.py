@@ -291,9 +291,21 @@ def run(
     if repeat > 1:
         _run_repeated(repeat, output, debate, make_replay, numbers, ask=not yes)
         return
+    _check_output_or_exit(output)
     report_path = run_debate(output_dir=output, **debate)
     if make_replay:
         _write_replay_of(report_path)
+
+
+def _check_output_or_exit(output: str) -> None:
+    """End with a message when nothing can be saved in ``output``; said before the first call, not after the last."""
+    from agora.debate import check_output_dir
+
+    try:
+        check_output_dir(output)
+    except OSError as exc:
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        sys.exit(1)
 
 
 def _write_replay_of(report_path: str) -> None:
@@ -328,6 +340,7 @@ def _run_repeated(
     say(f"  {what_it_takes(speakers, each, debate['dynamic'])}", highlight=False)
     if ask and not renderer.confirm("Continue?"):
         sys.exit(0)
+    _check_output_or_exit(output)
     if numbers:
         try:
             Path(numbers).parent.mkdir(parents=True, exist_ok=True)

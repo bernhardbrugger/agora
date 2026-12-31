@@ -23,10 +23,11 @@ def repeat_folder(output_dir: str | Path, topic: str) -> Path:
     slug = re.sub(r"[^\w]+", "_", topic.lower())[:40].strip("_")
     stem = f"repeat_{slug}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     number = 1
+    Path(output_dir).mkdir(parents=True, exist_ok=True)  # an error here is no taken name, so not inside the loop
     while True:
         folder = Path(output_dir) / (stem if number == 1 else f"{stem}_{number}")
         try:
-            folder.mkdir(parents=True)
+            folder.mkdir()
             return folder
         except FileExistsError:
             number += 1

@@ -119,6 +119,13 @@ def test_a_refused_request_reaches_the_client_as_a_tool_error(tmp_path):
         load_mcp_evidence(_server(tmp_path), ['run_debate {"topic": "T", "preset": "investment_styles", "format": "committee"}'])
 
 
+def test_a_folder_that_cannot_be_written_is_a_request_error_before_the_debate(tmp_path, monkeypatch):
+    (tmp_path / "taken").write_text("mine", encoding="utf-8")
+    monkeypatch.setattr("agora.debate.run_debate", lambda **kwargs: pytest.fail("the debate has started"))
+    with pytest.raises(DebateRequestError, match="cannot write to the folder"):
+        debate("T", tmp_path / "taken", agents="2", rounds=2, dry_run=True)
+
+
 # ── evidence texts from the client ──
 
 def test_evidence_texts_become_cards_in_report_and_transcript(tmp_path):

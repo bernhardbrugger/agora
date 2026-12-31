@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -281,6 +282,19 @@ def run_debate(
 # ---------------------------------------------------------------------------
 # Report serialisation
 # ---------------------------------------------------------------------------
+
+def check_output_dir(output_dir: str | Path) -> None:
+    """Create the folder and write a trial file in it; call this before the first model call.
+
+    Raises ``OSError``: after the debate, the same error would lose every reply that was paid for.
+    """
+    try:
+        Path(output_dir).mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=output_dir):
+            pass
+    except OSError as exc:
+        raise OSError(f"cannot write to the folder {output_dir}: {exc}") from exc
+
 
 def _claim_path(directory: Path, stem: str) -> Path:
     """Create ``stem.md``, or ``stem_2.md``, ``stem_3.md``, ... when a debate of the same second has it."""

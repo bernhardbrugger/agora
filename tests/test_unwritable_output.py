@@ -10,8 +10,9 @@ from test_repeat import Scripted
 from test_spread import FOR, _debate, _save
 
 from agora.cli import cli
+from agora.debate import check_output_dir
 from agora.providers.base import LLMProvider
-from agora.repeat import model_calls
+from agora.repeat import model_calls, repeat_folder
 
 
 @pytest.fixture
@@ -91,3 +92,47 @@ def test_a_finished_page_is_named_when_only_the_numbers_fail(
         assert result_line.replace(" ", "") in said and "Numberssaved" not in said
         assert said.index("".join(str(page).split())) < said.index("thepageiswritten,butnotthenumbers")
     assert (tmp_path / "taken").read_text(encoding="utf-8") == "mine"
+
+
+@pytest.mark.parametrize("more", [[], ["--repeat", "2"], ["--quiet"]])
+@pytest.mark.parametrize("where", ["taken", "taken/reports"])  # the folder is a file; a folder above it is
+def test_a_report_folder_that_cannot_be_written_is_said_before_the_first_call(
+    tmp_path, monkeypatch, capsys, where, more
+):
+    (tmp_path / "taken").write_text("mine", encoding="utf-8")
+    fake = Scripted()
+    monkeypatch.setattr("agora.cli.load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setattr(LLMProvider, "resolve", staticmethod(lambda name, model=None: fake))
+    with pytest.raises(SystemExit) as end:
+        cli(["run", "--topic", "T", "--agents", "2", "--rounds", "2", "--yes", "--output", str(tmp_path / where), *more])
+    out, err = capsys.readouterr()
+    assert (end.value.code, fake.calls) == (1, 0)
+    assert "cannot write to the folder" in " ".join((err if "--quiet" in more else out).split())
+    assert [p.name for p in tmp_path.iterdir()] == ["taken"]
+    assert (tmp_path / "taken").read_text(encoding="utf-8") == "mine"
+
+
+def test_a_folder_that_takes_no_files_is_found_and_a_good_one_stays_empty(tmp_path, monkeypatch):
+    check_output_dir(tmp_path / "new" / "reports")
+    assert not list((tmp_path / "new" / "reports").iterdir())
+
+    def refuse(**kwargs):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr("agora.debate.tempfile.TemporaryFile", refuse)
+    with pytest.raises(OSError, match="cannot write to the folder .*read-only"):
+        check_output_dir(tmp_path)
+
+
+def test_a_series_in_a_place_that_is_a_file_is_an_error_not_an_endless_search(tmp_path, monkeypatch):
+    (tmp_path / "taken").write_text("mine", encoding="utf-8")
+    tries, mkdir = [], Path.mkdir
+
+    def counted(self, *args, **kwargs):
+        tries.append(self)
+        assert len(tries) < 20, "looks for a free name for ever"
+        return mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", counted)
+    with pytest.raises(OSError):
+        repeat_folder(tmp_path / "taken", "T")

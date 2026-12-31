@@ -7,6 +7,9 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Fixed
+- `agora run` and `agora mcp` check that the report folder can be written before the first model call. Until now a debate
+  ran to its end, was paid for and then lost with a traceback when `--output` was a file or not writable, and
+  `agora run --repeat` with a file as `--output` never ended on Windows.
 - When the page is written but the `--json` file cannot be, `agora spread`, `compare` and `run --repeat` show the results
   and the path of the page before the error; the exit code stays 1. Until now only the error appeared, also after a paid
   series, and nothing said that the page was there.

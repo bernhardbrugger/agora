@@ -136,7 +136,7 @@ def debate(
     evidence: Optional[list[str]] = None,
 ) -> str:
     """Run one debate and return the text the client sees: file paths, then the full report."""
-    from agora.debate import run_debate
+    from agora.debate import check_output_dir, run_debate
     from agora.evidence import EvidenceError, cards_from_texts
     from agora.providers.base import LLMProvider
 
@@ -149,6 +149,7 @@ def debate(
         raise DebateRequestError(str(exc)) from None
     try:
         LLMProvider.resolve(provider, model=model)
+        check_output_dir(output_dir)  # before the first call, so no paid reply is lost
     except (EnvironmentError, ValueError, ImportError) as exc:
         raise DebateRequestError(str(exc)) from None
 
