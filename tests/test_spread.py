@@ -421,12 +421,15 @@ def test_transcripts_from_several_folders_have_no_series_name(tmp_path):
     ("runs/run2.json", "refusing to overwrite a transcript"),
     ("elsewhere.json", "refusing to overwrite a transcript"),  # of a debate that is not in this series
     ("runs/numbers.json", "is inside a series"),
+    ("other/numbers.json", "is inside a series"),  # the next look at that one would break
     ("page.html", "cannot both go to"),
     ("elsewhere.json/numbers.json", "Error:"),  # its folder is a file
 ])
 def test_the_numbers_never_cost_a_debate_or_the_page(tmp_path, where, message):
     (tmp_path / "runs").mkdir()
+    (tmp_path / "other").mkdir()
     files = _save(tmp_path / "runs", _runs())
+    _save(tmp_path / "other", _runs())
     (tmp_path / "elsewhere.json").write_bytes(Path(files[0]).read_bytes())
     before = {p: p.read_bytes() for p in tmp_path.rglob("*.json")}
     result, said = _spread_with_numbers(files, tmp_path / where, "-o", str(tmp_path / "page.html"))

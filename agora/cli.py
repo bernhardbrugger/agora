@@ -175,11 +175,11 @@ def run(
     if numbers:
         from pathlib import Path
 
-        from agora.spread import refuse_a_transcript
+        from agora.spread import refuse_a_harmful_place
         try:
             if repeat < 2:
                 raise ValueError("--json needs --repeat 2 or more; a single debate has no counts to write")
-            refuse_a_transcript(Path(numbers))  # now, not after the calls are paid for
+            refuse_a_harmful_place(Path(numbers))  # now, not after the calls are paid for
         except ValueError as exc:
             renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
             sys.exit(1)

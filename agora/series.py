@@ -560,7 +560,7 @@ def write_series_comparison(
     Raises ``ValueError`` for the same folder twice, for a folder with fewer than two transcripts,
     for a file that is no transcript, for mixed topics inside a series, and for two different topics
     unless ``any_topic`` is set (the page then says so), and for a ``numbers_output`` that is a
-    transcript, the page itself or a ``.json`` file inside one of the two folders.
+    transcript, the page itself or a ``.json`` file inside one of the two folders or any other series.
     """
     folders = [Path(first).resolve(), Path(second).resolve()]
     if folders[0] == folders[1]:

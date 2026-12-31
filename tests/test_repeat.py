@@ -212,6 +212,41 @@ def test_a_bad_place_for_the_numbers_is_refused_before_the_first_call(run, tmp_p
     assert [p.name for p in tmp_path.iterdir()] == ["old.json"] and old.read_bytes() == before
 
 
+def _debate_file(folder, name, topic="Ban cars?"):
+    folder.mkdir(exist_ok=True)
+    turns = [{"agent": "Ann", "content": "Words.", "position": "I support it."}]
+    (folder / name).write_text(json.dumps({
+        "schema": "agora.transcript", "schema_version": 1, "topic": topic, "rounds": [{"number": 1, "turns": turns}],
+    }), encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["numbers.json", "NUMBERS.JSON"])
+def test_numbers_inside_an_earlier_series_are_refused_before_the_first_call(run, tmp_path, name):
+    for number in (1, 2):
+        _debate_file(tmp_path / "earlier", f"run{number}.json")
+    fake = Scripted()
+    result = run(
+        fake, "--agents", "2", "--rounds", "2", "--repeat", "2", "--yes", "--json", str(tmp_path / "earlier" / name)
+    )
+    assert result.exit_code == 1 and "is inside a series" in result.flat
+    assert fake.calls == 0
+    assert sorted(p.name for p in tmp_path.rglob("*")) == ["earlier", "run1.json", "run2.json"]
+
+
+@pytest.mark.parametrize("topics, name", [
+    (["Ban cars?"], "numbers.json"),  # one debate is no series
+    (["Ban cars?", "Ban bikes?"], "numbers.json"),  # single debates, as in reports/
+    (["Ban cars?", "Ban cars?"], "numbers.txt"),  # never read as a run
+])
+def test_numbers_next_to_debates_that_are_no_series_are_fine(run, tmp_path, topics, name):
+    for number, topic in enumerate(topics):
+        _debate_file(tmp_path / "single", f"run{number}.json", topic)
+    target = tmp_path / "single" / name
+    result = run(Scripted(), "--agents", "2", "--rounds", "2", "--repeat", "2", "--yes", "--json", str(target))
+    assert result.exit_code == 0, result.output
+    assert json.loads(target.read_text(encoding="utf-8"))["schema"] == "agora.spread"
+
+
 def test_no_to_the_cost_leaves_nothing_behind_for_the_numbers(run, tmp_path):
     result = run(Scripted(), "--rounds", "2", "--repeat", "2", "--json", str(tmp_path / "out" / "n.json"), answer="n\n")
     assert result.exit_code == 0 and not list(tmp_path.iterdir())

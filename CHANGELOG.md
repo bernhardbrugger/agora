@@ -7,6 +7,9 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Fixed
+- `--json FILE` of `agora run --repeat`, `spread` and `compare` refuses a `.json` file inside the folder of any finished
+  series, `agora run` before the first model call. Until now only the folders just being read were protected, and a
+  numbers file among the runs of another series ended the next comparison of that series with an error.
 - A topic, a speaker's name or a folder with square brackets is shown as typed in the terminal. Until now `[red]` was
   left out, and `[/b]` in a topic or a name ended `agora run` with a `MarkupError` before the first round.
 - `agora replay`, `compare` and `gallery` say which file or folder they cannot write and end with exit code 1. Until now

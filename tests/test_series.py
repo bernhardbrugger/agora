@@ -643,10 +643,13 @@ def test_the_numbers_count_what_came_back_when_asked_for_sources():
     ("two/run2.json", "refusing to overwrite a transcript"),
     ("elsewhere.json", "refusing to overwrite a transcript"),  # of a debate that is not compared here
     ("one/numbers.json", "is inside a series"),
+    ("three/numbers.json", "is inside a series"),  # the next comparison with that one would break
     ("page.html", "cannot both go to"),
 ])
 def test_the_numbers_never_cost_a_debate_the_page_or_the_next_comparison(tmp_path, where, message):
     folders = _folders(tmp_path, _series(Ada="ff"), _series(Ada="aa"))
+    (tmp_path / "three").mkdir()
+    _save(tmp_path / "three", _series(Ada="af"))
     (tmp_path / "elsewhere.json").write_bytes((tmp_path / "one" / "run1.json").read_bytes())
     before = {p: p.read_bytes() for p in tmp_path.rglob("*.json")}
     result, said = _compare_with_numbers(folders, tmp_path / where, "-o", str(tmp_path / "page.html"))

@@ -22,6 +22,7 @@ from agora.transcript import SCHEMA_ID as TRANSCRIPT_ID
 
 NUMBERS_ID = "agora.spread"
 NUMBERS_VERSION = 1  # raise it when a reader of the --json file would break
+_INSIDE_A_SERIES = "{} is inside a series, it would be read as a run the next time; choose another folder"
 
 STANCES = ("for", "against", "neutral")
 NO_POSITION = "no position"
@@ -481,8 +482,19 @@ def spread_numbers(transcripts: list[dict], labels: list[str], name: Optional[st
     }
 
 
-def refuse_a_transcript(target: Path) -> None:
-    """Raise ``ValueError`` when ``target`` is a saved debate, which the numbers must not replace."""
+def _is_series(folder: Path) -> bool:
+    """Whether `agora compare` would take ``folder`` as a series now; one foreign ``.json`` in it ends that."""
+    from agora.series import _load_series  # avoid an import cycle
+
+    try:
+        _load_series(folder)
+    except (ValueError, OSError, KeyError, TypeError):  # what the command turns into an error message
+        return False
+    return True
+
+
+def refuse_a_harmful_place(target: Path) -> None:
+    """Raise ``ValueError`` when numbers in ``target`` would replace a saved debate or spoil a finished series."""
     if target.exists():
         try:
             data = json.loads(target.read_text(encoding="utf-8"))
@@ -490,15 +502,17 @@ def refuse_a_transcript(target: Path) -> None:
             data = None
         if isinstance(data, dict) and data.get("schema") == TRANSCRIPT_ID:
             raise ValueError(f"refusing to overwrite a transcript: {target}")
+    if target.suffix.lower() == ".json" and _is_series(target.resolve().parent):
+        raise ValueError(_INSIDE_A_SERIES.format(target))
 
 
 def _check_numbers_target(target: Path, page: Path, folders: list[Path]) -> None:
     """Refuse a place for the numbers that would cost the user a debate, the page or the next look at the series."""
     if target.resolve() == page.resolve():
         raise ValueError(f"the page and the numbers cannot both go to {target}")
-    refuse_a_transcript(target)
-    if target.suffix.lower() == ".json" and target.resolve().parent in folders:
-        raise ValueError(f"{target} is inside a series, it would be read as a run the next time; choose another folder")
+    refuse_a_harmful_place(target)
+    if target.suffix.lower() == ".json" and target.resolve().parent in folders:  # also when they are no series yet
+        raise ValueError(_INSIDE_A_SERIES.format(target))
 
 
 def _write_numbers(target: Path, numbers: dict) -> None:
@@ -515,7 +529,7 @@ def write_spread(
     ``numbers_output`` also writes `spread_numbers` to a JSON file.
     Raises ``ValueError`` for fewer than two files, for a file given twice, for a file that is no
     transcript, for different topics, and for a ``numbers_output`` that is a transcript, the page itself
-    or a ``.json`` file in the folder of a transcript.
+    or a ``.json`` file in the folder of a transcript or of any other series.
     """
     paths = [Path(f) for f in files]
     if len(paths) < 2:
