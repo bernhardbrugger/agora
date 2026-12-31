@@ -43,7 +43,6 @@ _SPREAD_CSS = """
 .split .neutral{background:var(--none)}
 .split .sourced{background:var(--accent)}.split .withdrawn{background:var(--muted)}
 .split .open{background:var(--none)}
-.file{white-space:nowrap}
 details{margin:.5em 0}summary{cursor:pointer;overflow-wrap:anywhere}
 """
 
@@ -79,9 +78,28 @@ _SPREAD_PHONE_CSS = _phone_css(
 .runs td:first-child{font-weight:700}
 .runs td:first-child::before{content:attr(data-label) " "}
 .runs td:nth-last-child(3){grid-column:1}
-.runs .file{white-space:normal}
 """,
 )
+
+
+def _runs_css(speakers: int) -> str:
+    """The table of all runs on a screen wider than a phone: the file name has a line of its own below its run.
+
+    In a column of its own a file name made the table wider than the page. All rows share the columns of the table
+    (``subgrid``), so each stance stays below its speaker.
+    """
+    return f"""
+@media (min-width:641px){{
+.runs table{{display:grid;grid-template-columns:auto repeat({speakers},minmax(5.5em,1fr)) repeat(2,fit-content(6.5em))}}
+.runs thead,.runs tbody,.runs tr{{display:grid;grid-column:1/-1;grid-template-columns:subgrid}}
+.runs tr{{border-bottom:1px solid var(--line)}}
+.runs th,.runs td{{min-width:auto;border:0;overflow-wrap:break-word}}
+.runs th{{hyphens:auto}}
+.runs th:last-child,.runs td:last-child{{grid-column:2/-1;min-width:0;padding-top:0}}
+.runs .chip{{white-space:normal}}
+.runs th:last-child,.runs .file{{color:var(--muted);font-weight:400}}
+}}
+"""
 
 
 def could_still_differ(runs: int) -> float:
@@ -308,7 +326,8 @@ def render_spread(transcripts: list[dict], labels: list[str]) -> str:
     add('<meta name="viewport" content="width=device-width, initial-scale=1">')
     add("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">")
     add(f"<title>{n} runs: {e(first['topic'])}</title>")
-    add(f"<style>{_CSS}{_COMPARE_CSS}{_SPREAD_CSS}{_SPREAD_PHONE_CSS}</style></head><body><main>")
+    css = _CSS + _COMPARE_CSS + _SPREAD_CSS + _SPREAD_PHONE_CSS + _runs_css(len(s["speakers"]))
+    add(f"<style>{css}</style></head><body><main>")
 
     add(f"<header><small>agora: one debate, {n} runs</small>")
     add(f"<h1>{e(first['topic'])}</h1>")

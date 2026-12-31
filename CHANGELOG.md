@@ -27,6 +27,8 @@ reconstructed from the git history.
   under the speaker, instead of a table that hides B until it is scrolled sideways. Wider screens look as before.
 - The page of `agora spread` and `agora run --repeat` fits a phone in the same way: every run is a block with the stance
   of each speaker, the final consensus and the file name, instead of a table up to four times as wide as the screen.
+- On wider screens the table "Every run" of that page puts the file name below its run instead of in a column of its own.
+  With up to five speakers it no longer has to be scrolled sideways to reach the final consensus.
 
 ### Added
 - `agora replay`, `compare`, `spread` and `gallery` take `--quiet` (`-q`) as well: only the paths of the written files on

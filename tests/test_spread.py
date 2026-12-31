@@ -174,7 +174,21 @@ def test_every_table_wraps_on_a_phone_and_each_cell_knows_its_column():
     assert "data-label" not in wide
     labelled = " ".join(line for line in phone.splitlines() if "content:attr(data-label)" in line)
     assert all(f".{kind} td" in labelled for kind in kinds)
-    assert ".runs .file{white-space:normal}" in phone and ".file{white-space:nowrap}" in wide
+
+
+@pytest.mark.parametrize("names", [("Ada", "Bo"), ("Ada", "Bo", "Cy", "Di", "Ed")])
+def test_on_a_wide_screen_a_file_name_has_its_own_line_and_a_stance_stays_below_its_speaker(names):
+    run = _debate([dict.fromkeys(names, FOR)], (0.5,))
+    page = render_spread([run, run], ["a.json", "b.json"])
+    css = page.split("<style>")[1].split("</style>")[0]
+    wide = css.split("@media (min-width:641px){\n")[1].split("\n}")[0]  # the phone rules end at 640px
+    # Run, one column per speaker, Rounds, Final consensus; the last cell, the file name, is not a column
+    columns = re.search(r"\.runs table\{display:grid;grid-template-columns:auto repeat\((\d+),.*?\) repeat\(2,", wide)
+    assert int(columns.group(1)) == len(names)
+    assert len(_rows(page, "Every run")[0]) == 1 + len(names) + 2 + 1
+    assert ".runs tr{display:grid;grid-column:1/-1;grid-template-columns:subgrid}" in wide
+    assert re.search(r"\.runs td:last-child\{grid-column:2/-1;", wide)
+    assert ".file{white-space:nowrap}" not in css  # a long name wraps instead of widening the table
 
 
 def test_open_questions_name_the_run_they_come_from():
