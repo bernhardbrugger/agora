@@ -9,6 +9,8 @@ reconstructed from the git history.
 ### Fixed
 - A topic, a speaker's name or a folder with square brackets is shown as typed in the terminal. Until now `[red]` was
   left out, and `[/b]` in a topic or a name ended `agora run` with a `MarkupError` before the first round.
+- `agora replay`, `compare` and `gallery` say which file or folder they cannot write and end with exit code 1. Until now
+  they ended with a Python traceback; `agora spread` already did it right.
 - An API error or a wrong option value with square brackets is shown as it is. Until now `limit [requests] hit` lost the
   word in brackets, and `[/b]` ended the command with a `MarkupError` instead of the message.
 - `agora run --repeat N` writes the spread page of the finished runs also when a run fails or is stopped with Ctrl+C while

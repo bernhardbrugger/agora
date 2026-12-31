@@ -360,7 +360,7 @@ def replay_cmd(transcript: str, output: Optional[str]) -> None:
 
     try:
         path = write_replay(transcript, output)
-    except ValueError as exc:  # the message already names the file
+    except (ValueError, OSError) as exc:  # the message already names the file
         console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except (KeyError, TypeError) as exc:
@@ -404,7 +404,7 @@ def compare_cmd(first: str, second: str, output: Optional[str], any_topic: bool,
             raise ValueError("--json needs two folders; two single debates have no counts or tests to write")
         else:
             path, summary = write_comparison(first, second, output, any_topic)
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         sys.exit(1)
     except (KeyError, TypeError) as exc:
@@ -480,7 +480,11 @@ def gallery_cmd(output: str) -> None:
     """Build the sample gallery offline: one dry-run replay per format and an index page."""
     from agora.gallery import build_gallery
 
-    paths = build_gallery(output)
+    try:
+        paths = build_gallery(output)
+    except OSError as exc:
+        console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        sys.exit(1)
     for path in paths:
         console.print(f"  [bold green]✓[/bold green] {escape(str(path))}")
     console.print("[dim]Speeches are canned --dry-run placeholder text; the pages show the layout.[/dim]")
