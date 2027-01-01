@@ -16,13 +16,14 @@ from typing import Optional, Sequence
 
 from agora.claims import MAX_PER_SPEAKER
 from agora.compare import _COMPARE_CSS, _topic_key
-from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
+from agora.replay import _CSS, DISCLAIMER, _write_page, check_transcript
 from agora.scorecard import build_scorecard, latest_cruxes
 from agora.transcript import SCHEMA_ID as TRANSCRIPT_ID
 
 NUMBERS_ID = "agora.spread"
+SERIES_NUMBERS_ID = "agora.series_comparison"  # written by series.py, known here because both are passed over
 NUMBERS_VERSION = 1  # raise it when a reader of the --json file would break
-_INSIDE_A_SERIES = "{} is inside a series, it would be read as a run the next time; choose another folder"
+_INSIDE_A_SERIES = "{} is inside a series, a folder that should hold only its runs; choose another folder"
 
 STANCES = ("for", "against", "neutral")
 NO_POSITION = "no position"
@@ -160,6 +161,25 @@ def _source_requests(cards: list[dict], names: list[str]) -> Optional[dict]:
     return {"runs": len(asked), "claims": sum(s["claims"] for s in speakers), "speakers": speakers}
 
 
+def read_transcripts(files: Sequence[Path]) -> tuple[list[Path], list[dict], list[str]]:
+    """The transcripts among ``files`` with their paths, and the names of the files in which agora saved numbers.
+
+    Such a numbers file is no run and is passed over; any other file that is no transcript raises ``ValueError``.
+    """
+    paths, transcripts, numbers = [], [], []
+    for path in files:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:  # these do not name the file
+            raise ValueError(f"{path} is not valid JSON: {exc}") from exc
+        if isinstance(data, dict) and data.get("schema") in (NUMBERS_ID, SERIES_NUMBERS_ID):
+            numbers.append(path.name)
+        else:
+            transcripts.append(check_transcript(data, path))
+            paths.append(path)
+    return paths, transcripts, numbers
+
+
 def without_unfinished(paths: list[Path], transcripts: list[dict]) -> tuple[list[Path], list[dict], list[str]]:
     """The finished debates with their paths, and the file names of those that broke off: they are no runs."""
     finished = [(path, t) for path, t in zip(paths, transcripts) if "unfinished" not in t]
@@ -167,13 +187,18 @@ def without_unfinished(paths: list[Path], transcripts: list[dict]) -> tuple[list
     return [path for path, _ in finished], [t for _, t in finished], left_out
 
 
-def left_out_text(names: list[str]) -> str:
-    """One sentence that names the unfinished debates, or nothing."""
-    return f"Not counted, because the debate broke off: {', '.join(names)}." if names else ""
+def left_out_text(unfinished: list[str], numbers: list[str]) -> str:
+    """One sentence for each kind of file that is no run, with the names, or nothing."""
+    out = []
+    if unfinished:
+        out.append(f"Not counted, because the debate broke off: {', '.join(unfinished)}.")
+    if numbers:
+        out.append(f"Passed over, numbers saved by agora and no debate: {', '.join(numbers)}.")
+    return " ".join(out)
 
 
-def build_spread(transcripts: list[dict], left_out: Sequence[str] = ()) -> dict:
-    """The numbers behind the page, in the order the transcripts were given; ``left_out`` names unfinished runs."""
+def build_spread(transcripts: list[dict], left_out: str = "") -> dict:
+    """The numbers behind the page, in the order the transcripts were given; ``left_out`` is `left_out_text`."""
     cards = [build_scorecard(t) for t in transcripts]
     by_name = [{a["name"]: a for a in card["agents"]} for card in cards]
     names = list(dict.fromkeys(name for side in by_name for name in side))
@@ -201,7 +226,7 @@ def build_spread(transcripts: list[dict], left_out: Sequence[str] = ()) -> dict:
     first = _setup(transcripts[0])
     return {
         "runs": len(transcripts),
-        "left_out": list(left_out),
+        "left_out": left_out,
         "differs": [key for key in first if any(_setup(t)[key] != first[key] for t in transcripts[1:])],
         "canned": any(t["provider"].startswith("dryrun/") for t in transcripts),
         "speakers": speakers,
@@ -257,7 +282,7 @@ def requests_note(requests: dict, runs: int) -> str:
 
 def notes(spread: dict) -> list[str]:
     """What the reader has to know before trusting the numbers."""
-    out = [left_out_text(spread["left_out"])] if spread["left_out"] else []
+    out = [spread["left_out"]] if spread["left_out"] else []
     if spread["differs"]:
         out.append(
             f"These debates are not pure repeats, they differ in: {', '.join(spread['differs'])}. "
@@ -322,7 +347,7 @@ def _range(percent: Optional[dict]) -> str:
     )
 
 
-def render_spread(transcripts: list[dict], labels: list[str], left_out: Sequence[str] = ()) -> str:
+def render_spread(transcripts: list[dict], labels: list[str], left_out: str = "") -> str:
     """Return the spread page as one HTML string; ``labels`` name the runs (file names)."""
     e = escape  # quote=True by default: safe in text and in attribute values
     s = build_spread(transcripts, left_out)
@@ -461,7 +486,7 @@ def _request_numbers(speaker: dict) -> dict:
 
 
 def spread_numbers(
-    transcripts: list[dict], labels: list[str], name: Optional[str] = None, left_out: Sequence[str] = ()
+    transcripts: list[dict], labels: list[str], name: Optional[str] = None, left_out: str = ""
 ) -> dict:
     """What `--json` writes: the numbers of the page under stable keys, None where the page has nothing to say.
 
@@ -517,7 +542,8 @@ def spread_numbers(
 
 
 def _is_series(folder: Path) -> bool:
-    """Whether `agora compare` would take ``folder`` as a series now; one foreign ``.json`` in it ends that."""
+    """Whether `agora compare` would take ``folder`` as a series now; one foreign ``.json`` in it ends that,
+    a numbers file of agora does not."""
     from agora.series import _load_series  # avoid an import cycle
 
     try:
@@ -572,7 +598,7 @@ def write_spread(
 
     The page goes next to the first transcript as ``spread.html`` unless ``output`` is given;
     ``numbers_output`` also writes `spread_numbers` to a JSON file.
-    Unfinished debates are passed over and named in the notes.
+    Unfinished debates and numbers files of agora are passed over and named in the notes.
     Raises ``ValueError`` for fewer than two finished ones, for a file given twice, for a file that is no
     transcript, for different topics, and for a ``numbers_output`` that is a transcript, the page itself
     or a ``.json`` file in the folder of a transcript or of any other series; `NumbersNotWritten`
@@ -586,9 +612,12 @@ def write_spread(
         if path.resolve() in seen:
             raise ValueError(f"{path} was given twice; it would count as two runs")
         seen.add(path.resolve())
-    runs, transcripts, left_out = without_unfinished(paths, [load_transcript(p) for p in paths])
+    given = paths
+    paths, transcripts, numbers = read_transcripts(given)
+    runs, transcripts, unfinished = without_unfinished(paths, transcripts)
+    left_out = left_out_text(unfinished, numbers)
     if len(runs) < 2:
-        raise ValueError(f"a spread needs at least two finished debates. {left_out_text(left_out)}")
+        raise ValueError(f"a spread needs at least two finished debates. {left_out}")
     for path, t in zip(runs[1:], transcripts[1:]):
         if _topic_key(t["topic"]) != _topic_key(transcripts[0]["topic"]):
             raise ValueError(f"{path} is about {t['topic']!r}, {runs[0]} about {transcripts[0]['topic']!r}")
@@ -598,7 +627,7 @@ def write_spread(
     folders = list(dict.fromkeys(p.resolve().parent for p in paths))
     if numbers_output:
         _check_numbers_target(Path(numbers_output), target, folders)  # before the page, so a refusal writes nothing
-    _write_page(target, page, *paths)
+    _write_page(target, page, *given)
     written = str(target), build_spread(transcripts, left_out)
     if numbers_output:
         name = folders[0].name if len(folders) == 1 else None

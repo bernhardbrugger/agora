@@ -451,3 +451,29 @@ def test_the_numbers_never_cost_a_debate_or_the_page(tmp_path, where, message):
     assert isinstance(result.exception, SystemExit)
     assert {p: p.read_bytes() for p in tmp_path.rglob("*.json")} == before
     assert "Numbers saved" not in said
+
+
+def test_spread_passes_over_numbers_saved_by_agora(tmp_path):
+    """`agora spread runs/*.json` hands them over together with the transcripts."""
+    (tmp_path / "runs").mkdir()
+    (tmp_path / "else").mkdir()
+    files, own = _save(tmp_path / "runs", _runs()), tmp_path / "else" / "a.json"
+    own.write_text('{"schema": "agora.spread"}', encoding="utf-8")
+    result, said = _spread_with_numbers([str(own), *files], tmp_path / "numbers.json")
+    assert result.exit_code == 0, result.output
+    note = "Passed over, numbers saved by agora and no debate: a.json."
+    n = json.loads((tmp_path / "numbers.json").read_text(encoding="utf-8"))
+    # the page goes next to the first transcript, and the folder of the series is the one of the transcripts
+    assert note in said and note in n["notes"] and note in (tmp_path / "runs" / "spread.html").read_text(encoding="utf-8")
+    assert (n["series"]["name"], n["series"]["runs"]) == ("runs", len(files))
+    with pytest.raises(ValueError, match="at least two finished debates. Passed over"):
+        write_spread([files[0], own])
+    with pytest.raises(ValueError, match="refusing to overwrite"):
+        write_spread([*files, own], own)
+
+
+def test_spread_names_the_file_that_is_not_json(tmp_path):
+    files = _save(tmp_path, _runs())
+    Path(files[1]).write_text("{", encoding="utf-8")
+    with pytest.raises(ValueError, match="run2.json is not valid JSON"):
+        write_spread(files)

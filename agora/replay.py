@@ -66,7 +66,11 @@ def _polarity_class(value: float) -> str:
 
 def load_transcript(path: str | Path) -> dict:
     """Read a transcript file and check that this version of agora can show it."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return check_transcript(json.loads(Path(path).read_text(encoding="utf-8")), path)
+
+
+def check_transcript(data: object, path: str | Path) -> dict:
+    """``data``, read from ``path``, if it is a transcript this version of agora can show; else ``ValueError``."""
     if not isinstance(data, dict) or data.get("schema") != SCHEMA_ID:
         raise ValueError(f"{path} is not an agora transcript (missing \"schema\": \"{SCHEMA_ID}\")")
     if data.get("schema_version") != SCHEMA_VERSION:

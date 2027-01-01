@@ -7,6 +7,9 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Fixed
+- `agora compare FOLDER FOLDER` and `agora spread` pass over the numbers files that agora itself wrote with `--json` and
+  name them. Until now one such file among the runs, where agora let you put it at first, ended the command with "is not
+  an agora transcript". Any other foreign `.json` is still an error, and `agora spread` now names a file that is not JSON.
 - A debate that breaks off (provider error, used-up quota, Ctrl+C) keeps its finished speeches. Until now everything was
   lost, because files were only written after the synthesis. Report and transcript are saved as `..._unfinished.md` and
   `.json` and say that and why the debate broke off; `agora replay` shows them. `agora spread` and the comparison of two

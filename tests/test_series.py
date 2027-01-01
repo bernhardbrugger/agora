@@ -671,3 +671,71 @@ def test_the_numbers_need_two_folders(tmp_path):
     result, said = _compare_with_numbers([f"{one}/run1.json", f"{two}/run1.json"], tmp_path / "numbers.json")
     assert result.exit_code == 1 and "--json needs two folders" in said
     assert not (tmp_path / "numbers.json").exists() and not list(tmp_path.rglob("*.html"))
+
+
+OWN = {"numbers.json": {"schema": "agora.spread", "schema_version": 1}, "old.json": {"schema": "agora.series_comparison"}}
+
+
+def _put(folder, files):
+    for name, data in files.items():
+        (Path(folder) / name).write_text(json.dumps(data), encoding="utf-8")
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_numbers_saved_by_agora_in_a_series_are_passed_over_by_name(tmp_path, swap):
+    folders, target = _folders(tmp_path, _series(Ada="fff"), _series(Ada="aaa")), tmp_path / "out.json"
+    _put(folders[0], OWN)
+    result, said = _compare_with_numbers(folders[::-1] if swap else folders, target)
+    assert result.exit_code == 0, result.output
+    note = f"Series {'B' if swap else 'A'}: Passed over, numbers saved by agora and no debate: numbers.json, old.json."
+    n = json.loads(target.read_text(encoding="utf-8"))
+    [page] = tmp_path.glob("*_vs_*.html")
+    assert note in said and note in n["notes"] and note in page.read_text(encoding="utf-8")
+    assert said.count("Passed over") == 1
+    assert [n["series"][side]["runs"] for side in "ab"] == [3, 3]
+
+
+def test_a_numbers_file_from_a_real_run_does_not_spoil_the_next_comparison(tmp_path):
+    folders, target = _folders(tmp_path, _series(Ada="ff"), _series(Ada="aa")), tmp_path / "numbers.json"
+    for command in (["compare", *folders], ["spread", *map(str, sorted(Path(folders[1]).glob("*.json")))]):
+        assert CliRunner().invoke(cli, [*command, "--json", str(target)]).exit_code == 0
+        target.replace(Path(folders[0]) / f"{command[0]}.json")  # where agora left it before 2026-12-31
+    result = CliRunner().invoke(cli, ["compare", *folders])
+    assert result.exit_code == 0 and "compare.json, spread.json" in " ".join(result.output.split())
+
+
+def test_numbers_do_not_count_towards_the_two_runs_of_a_series(tmp_path):
+    folders = _folders(tmp_path, _series(Ada="ff"), _series(Ada="aa"))
+    _put(_only_one_left(folders[1]), OWN)
+    result = CliRunner().invoke(cli, ["compare", *folders])
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1 and "has 1 finished debate(s); a series needs at least two. Passed over" in said
+
+
+@pytest.mark.parametrize("foreign", [{"schema": "agora.other"}, {"schema": ["agora.spread"]}, ["agora.spread"], {}])
+def test_any_other_foreign_file_in_a_series_is_still_an_error(tmp_path, foreign):
+    folders = _folders(tmp_path, _series(Ada="ff"), _series(Ada="aa"))
+    _put(folders[0], {**OWN, "zz.json": foreign})
+    result = CliRunner().invoke(cli, ["compare", *folders])
+    said = "".join(result.output.split())
+    assert result.exit_code == 1 and "zz.jsonisnotanagoratranscript" in said
+
+
+def test_a_series_that_already_holds_numbers_takes_no_more_of_them(tmp_path):
+    folders = _folders(tmp_path, _series(Ada="ff"), _series(Ada="aa"))
+    third = tmp_path / "three"
+    third.mkdir()
+    _save(third, _series(Ada="af"))
+    _put(third, OWN)
+    for name in ("new.json", "numbers.json"):
+        result, said = _compare_with_numbers(folders, third / name)
+        assert result.exit_code == 1 and "is inside a series" in said
+    assert json.loads((third / "numbers.json").read_text(encoding="utf-8")) == OWN["numbers.json"]
+    assert not (third / "new.json").exists() and not list(tmp_path.glob("*.html"))
+
+
+def test_a_page_never_replaces_the_numbers_it_passed_over(tmp_path):
+    folders = _folders(tmp_path, _series(Ada="ff"), _series(Ada="aa"))
+    _put(folders[0], OWN)
+    with pytest.raises(ValueError, match="refusing to overwrite"):
+        write_series_comparison(*folders, output=Path(folders[0]) / "numbers.json")

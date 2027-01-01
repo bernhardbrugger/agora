@@ -656,7 +656,7 @@ What `agora compare FOLDER FOLDER --json FILE` writes. `a` is the first folder, 
 | `source_requests` | `null` when neither series used `--ask-sources`; otherwise `runs` and `claims` per series and, when both asked about a claim, per speaker `sourced`, `withdrawn`, `open` |
 | `headline`, `notes`, `disclaimers` | the sentences on the page; keep them with the numbers |
 
-`p` is unrounded and already corrected (Holm) for the tests of this one comparison. Putting several comparisons into one table adds tests that this correction does not know about. The command refuses a FILE that is a transcript or a `.json` inside one of the two folders or any other series, where the next comparison would read it as a run.
+`p` is unrounded and already corrected (Holm) for the tests of this one comparison. Putting several comparisons into one table adds tests that this correction does not know about. The command refuses a FILE that is a transcript or a `.json` inside one of the two folders or any other series; those folders are for runs. A numbers file that is already there (agora allowed it before 2026-12-31) is passed over and named, by `agora spread` too; any other `.json` that is no transcript ends the command with an error.
 
 What `agora spread ... --json FILE` and `agora run --repeat N --json FILE` write about one series. Keys that the table above has too mean the same here:
 
@@ -671,7 +671,7 @@ What `agora spread ... --json FILE` and `agora run --repeat N --json FILE` write
 | `could_still_differ` | the share of further runs in which a result that was the same every time could still come out differently (upper 95% limit) |
 | `headline`, `notes`, `disclaimers` | the sentences on the page; keep them with the numbers |
 
-The command refuses a FILE that is a transcript or a `.json` in the folder of the transcripts or of any other series (two or more debates on one topic and no other `.json`), where the next comparison would read it as a run. `agora run` checks this before the first model call. When a series stops early, the file covers the finished runs (at least two) and the command still ends with an error.
+The command refuses a FILE that is a transcript or a `.json` in the folder of the transcripts or of any other series (two or more debates on one topic and no foreign `.json`). `agora run` checks this before the first model call. When a series stops early, the file covers the finished runs (at least two) and the command still ends with an error.
 
 ---
 

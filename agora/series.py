@@ -9,22 +9,21 @@ the replay page the result loads nothing from outside and escapes every string f
 
 from __future__ import annotations
 
-import json
 from functools import lru_cache
 from html import escape
 from math import comb
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Optional
 
 from agora.compare import _COMPARE_CSS, _topic_key
-from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
+from agora.replay import _CSS, DISCLAIMER, _write_page
 from agora.spread import (
     _SPREAD_CSS, NO_POSITION, OUTCOMES_MEAN, STANCES, _check_numbers_target, _phone_css, _range, _request_numbers,
     _requests_row, _setup, _setup_numbers, _split, _stance_numbers, _wrapping_table, _write_numbers, build_spread,
-    left_out_text, without_unfinished,
+    left_out_text, read_transcripts, without_unfinished,
 )
+from agora.spread import SERIES_NUMBERS_ID as NUMBERS_ID
 
-NUMBERS_ID = "agora.series_comparison"
 NUMBERS_VERSION = 1  # raise it when a reader of the --json file would break
 
 LEVEL = 0.05
@@ -223,10 +222,10 @@ def holm(p_values: list[float]) -> list[float]:
     return adjusted
 
 
-def build_series_comparison(a: list[dict], b: list[dict], left_out: Sequence[Sequence[str]] = ((), ())) -> dict:
+def build_series_comparison(a: list[dict], b: list[dict], left_out: tuple[str, str] = ("", "")) -> dict:
     """The numbers behind the page: both spreads, a test per speaker and one of the consensus, setup differences.
 
-    ``left_out`` names the unfinished debates of each series.
+    ``left_out`` says for each series which files are no runs (`left_out_text`).
     """
     spreads = [build_spread(a, left_out[0]), build_spread(b, left_out[1])]
     sides = [{s["name"]: s for s in spread["speakers"]} for spread in spreads]
@@ -349,7 +348,7 @@ def notes(c: dict) -> list[str]:
         )
     for label, spread in zip("AB", c["spreads"]):
         if spread["left_out"]:
-            out.append(f"Series {label}: {left_out_text(spread['left_out'])}")
+            out.append(f"Series {label}: {spread['left_out']}")
         if spread["differs"]:
             out.append(
                 f"The debates inside series {label} are not pure repeats, they differ in: "
@@ -400,7 +399,7 @@ def result_text(row: dict) -> str:
 
 
 def render_series_comparison(
-    a: list[dict], b: list[dict], labels: tuple[str, str], left_out: Sequence[Sequence[str]] = ((), ())
+    a: list[dict], b: list[dict], labels: tuple[str, str], left_out: tuple[str, str] = ("", "")
 ) -> str:
     """Return the page as one HTML string; ``labels`` name the two series (folder names)."""
     e = escape  # quote=True by default: safe in text and in attribute values
@@ -492,7 +491,7 @@ def render_series_comparison(
 
 
 def series_numbers(
-    a: list[dict], b: list[dict], labels: tuple[str, str], left_out: Sequence[Sequence[str]] = ((), ())
+    a: list[dict], b: list[dict], labels: tuple[str, str], left_out: tuple[str, str] = ("", "")
 ) -> dict:
     """What `--json` writes: the numbers of the page under stable keys, None where the page has nothing to say.
 
@@ -542,22 +541,18 @@ def series_numbers(
     }
 
 
-def _load_series(folder: Path) -> tuple[list[Path], list[dict], list[str]]:
-    """Every transcript file directly in ``folder``, the finished debates, which must be runs of one topic, and the
-    names of the unfinished ones."""
+def _load_series(folder: Path) -> tuple[list[Path], list[dict], str]:
+    """Every ``.json`` file directly in ``folder``, the finished debates, which must be runs of one topic, and
+    what to say about the other files: unfinished debates and numbers saved by agora."""
     paths = sorted(folder.glob("*.json"))
     if len(paths) < 2:
         raise ValueError(f"{folder} has {len(paths)} transcript(s) (.json); a series needs at least two runs")
-    transcripts = []
-    for path in paths:
-        try:
-            transcripts.append(load_transcript(path))
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:  # these do not name the file
-            raise ValueError(f"{path} is not valid JSON: {exc}") from exc
-    runs, transcripts, left_out = without_unfinished(paths, transcripts)
+    debates, transcripts, numbers = read_transcripts(paths)
+    runs, transcripts, unfinished = without_unfinished(debates, transcripts)
+    left_out = left_out_text(unfinished, numbers)
     if len(runs) < 2:
         raise ValueError(
-            f"{folder} has {len(runs)} finished debate(s); a series needs at least two. {left_out_text(left_out)}"
+            f"{folder} has {len(runs)} finished debate(s); a series needs at least two. {left_out}"
         )
     for path, t in zip(runs[1:], transcripts[1:]):
         if _topic_key(t["topic"]) != _topic_key(transcripts[0]["topic"]):
@@ -573,7 +568,7 @@ def write_series_comparison(
 
     The page goes next to the first folder as ``FIRST_vs_SECOND.html`` unless ``output`` is given;
     ``numbers_output`` also writes `series_numbers` to a JSON file.
-    Unfinished debates are passed over and named in the notes.
+    Unfinished debates and numbers files of agora are passed over and named in the notes.
     Raises ``ValueError`` for the same folder twice, for a folder with fewer than two finished debates,
     for a file that is no transcript, for mixed topics inside a series, and for two different topics
     unless ``any_topic`` is set (the page then says so), and for a ``numbers_output`` that is a
