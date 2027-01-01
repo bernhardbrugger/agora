@@ -180,6 +180,14 @@ def read_transcripts(files: Sequence[Path]) -> tuple[list[Path], list[dict], lis
     return paths, transcripts, numbers
 
 
+def series_files(folder: Path) -> list[Path]:
+    """Every ``.json`` file directly in ``folder``; fewer than two are no series."""
+    files = sorted(folder.glob("*.json"))
+    if len(files) < 2:
+        raise ValueError(f"{folder} has {len(files)} transcript(s) (.json); a series needs at least two runs")
+    return files
+
+
 def without_unfinished(paths: list[Path], transcripts: list[dict]) -> tuple[list[Path], list[dict], list[str]]:
     """The finished debates with their paths, and the file names of those that broke off: they are no runs."""
     finished = [(path, t) for path, t in zip(paths, transcripts) if "unfinished" not in t]
@@ -596,15 +604,20 @@ def write_spread(
 ) -> tuple[str, dict]:
     """Read the transcripts of one repeated debate; return the page's path and the numbers.
 
+    ``files`` are the transcripts, or only the folder that holds them (every ``.json`` directly in it).
     The page goes next to the first transcript as ``spread.html`` unless ``output`` is given;
     ``numbers_output`` also writes `spread_numbers` to a JSON file.
     Unfinished debates and numbers files of agora are passed over and named in the notes.
     Raises ``ValueError`` for fewer than two finished ones, for a file given twice, for a file that is no
-    transcript, for different topics, and for a ``numbers_output`` that is a transcript, the page itself
-    or a ``.json`` file in the folder of a transcript or of any other series; `NumbersNotWritten`
-    when only the page could be written.
+    transcript, for a folder together with anything else, for different topics, and for a
+    ``numbers_output`` that is a transcript, the page itself or a ``.json`` file in the folder of a
+    transcript or of any other series; `NumbersNotWritten` when only the page could be written.
     """
     paths = [Path(f) for f in files]
+    if any(path.is_dir() for path in paths):
+        if len(paths) > 1:
+            raise ValueError("give one folder or the transcripts, not both; agora compare takes two folders")
+        paths = series_files(paths[0])
     if len(paths) < 2:
         raise ValueError("a spread needs at least two transcripts of the same debate")
     seen = set()

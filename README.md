@@ -617,9 +617,10 @@ agora compare ./run_a/debate_topic_20261223_120000.json ./run_b/debate_topic_202
 agora run --topic "Topic" --preset neutral --repeat 5
 agora run --topic "Topic" --preset neutral --repeat 5 --ask-sources    # also counts who sourced, withdrew or left claims open
 agora run --topic "Topic" --preset neutral --repeat 5 --dry-run        # free; shows the layout, canned runs never differ
-agora spread ./runs/one.json ./runs/two.json ./runs/three.json         # the same page from transcripts you already have
+agora spread ./my_reports/repeat_topic_20261228_120000                 # the same page again, from the folder of a series
+agora spread ./runs/one.json ./runs/two.json ./runs/three.json         # or from single transcripts you already have
 # The numbers of the page as a JSON file, for a table or chart of your own (keys: see below); works with spread and --repeat
-agora spread ./runs/one.json ./runs/two.json ./runs/three.json --json numbers.json
+agora spread ./my_reports/repeat_topic_20261228_120000 --json numbers.json
 agora run --topic "Topic" --preset neutral --repeat 5 --json numbers.json
 
 # Does another model, format or panel really change where the speakers end up? Repeat both setups, then give the two

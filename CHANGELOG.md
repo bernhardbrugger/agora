@@ -50,6 +50,7 @@ reconstructed from the git history.
   With up to five speakers it no longer has to be scrolled sideways to reach the final consensus.
 
 ### Added
+- `agora spread FOLDER` takes the folder of a series, as `agora compare` does, instead of every transcript by name.
 - `agora replay`, `compare`, `spread` and `gallery` take `--quiet` (`-q`) as well: only the paths of the written files on
   stdout, errors on stderr, so the output of one command can be the input of the next.
 - `agora run --quiet` (`-q`) prints only the paths of the files it wrote, one per line, so a script can pick them up.

@@ -20,7 +20,7 @@ from agora.replay import _CSS, DISCLAIMER, _write_page
 from agora.spread import (
     _SPREAD_CSS, NO_POSITION, OUTCOMES_MEAN, STANCES, _check_numbers_target, _phone_css, _range, _request_numbers,
     _requests_row, _setup, _setup_numbers, _split, _stance_numbers, _wrapping_table, _write_numbers, build_spread,
-    left_out_text, read_transcripts, without_unfinished,
+    left_out_text, read_transcripts, series_files, without_unfinished,
 )
 from agora.spread import SERIES_NUMBERS_ID as NUMBERS_ID
 
@@ -544,9 +544,7 @@ def series_numbers(
 def _load_series(folder: Path) -> tuple[list[Path], list[dict], str]:
     """Every ``.json`` file directly in ``folder``, the finished debates, which must be runs of one topic, and
     what to say about the other files: unfinished debates and numbers saved by agora."""
-    paths = sorted(folder.glob("*.json"))
-    if len(paths) < 2:
-        raise ValueError(f"{folder} has {len(paths)} transcript(s) (.json); a series needs at least two runs")
+    paths = series_files(folder)
     debates, transcripts, numbers = read_transcripts(paths)
     runs, transcripts, unfinished = without_unfinished(debates, transcripts)
     left_out = left_out_text(unfinished, numbers)

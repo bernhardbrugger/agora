@@ -542,7 +542,7 @@ def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str
 
 
 @cli.command(name="spread")
-@click.argument("transcripts", nargs=-1, required=True, type=click.Path(exists=True, dir_okay=False))
+@click.argument("transcripts", nargs=-1, required=True, metavar="FOLDER | TRANSCRIPTS...", type=click.Path(exists=True))
 @click.option(
     "-o", "--output", default=None,
     help="Where to write the HTML page (default: spread.html next to the first transcript).",
@@ -553,7 +553,10 @@ def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str
 )
 @_quiet_option
 def spread_cmd(transcripts: tuple[str, ...], output: Optional[str], numbers: Optional[str], quiet: bool) -> None:
-    """Show how much several runs of the same debate differ: closing stances and consensus range."""
+    """Show how much several runs of the same debate differ: closing stances and consensus range.
+
+    Give the folder of a series (from `agora run --repeat`) or its JSON transcripts one by one.
+    """
     if quiet:
         _print_only_paths()
     _print_spread(list(transcripts), output, numbers)

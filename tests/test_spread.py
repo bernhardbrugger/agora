@@ -339,7 +339,7 @@ def test_cli_prints_what_came_back(tmp_path):
 
 
 def _spread_with_numbers(files, target, *more):
-    result = CliRunner().invoke(cli, ["spread", *files, "--json", str(target), *more])
+    result = CliRunner().invoke(cli, ["spread", *map(str, files), "--json", str(target), *more])
     return result, " ".join(result.output.split())
 
 
@@ -477,3 +477,66 @@ def test_spread_names_the_file_that_is_not_json(tmp_path):
     Path(files[1]).write_text("{", encoding="utf-8")
     with pytest.raises(ValueError, match="run2.json is not valid JSON"):
         write_spread(files)
+
+
+def _page_numbers_and_output(given, folder: Path) -> tuple[str, dict, str]:
+    """What `agora spread` leaves behind; the page is taken away again, so the next call starts from the same folder."""
+    result, _ = _spread_with_numbers(given, folder.parent / "numbers.json")
+    assert result.exit_code == 0, result.output
+    page = (folder / "spread.html").read_text(encoding="utf-8")
+    (folder / "spread.html").unlink()
+    return page, json.loads((folder.parent / "numbers.json").read_text(encoding="utf-8")), result.output
+
+
+def test_a_folder_gives_the_same_page_and_numbers_as_its_files(tmp_path):
+    folder = tmp_path / "runs"
+    (folder / "deeper").mkdir(parents=True)
+    files = _save(folder, _runs())
+    _save(folder / "deeper", [_debate([{"Ada": FOR}], (0.1,), topic="Another topic")])  # only files directly in it count
+    (folder / "run1.md").write_text("a report", encoding="utf-8")
+    by_name, by_folder = (_page_numbers_and_output(given, folder) for given in (files, [folder]))
+    assert by_folder == by_name
+    assert (by_folder[1]["series"]["name"], by_folder[1]["series"]["runs"]) == ("runs", len(files))
+
+
+def test_in_a_folder_unfinished_debates_and_numbers_are_passed_over(tmp_path):
+    folder = tmp_path / "runs"
+    folder.mkdir()
+    files = _save(folder, _runs()[:3])
+    _overwrite(files[2], unfinished={"reason": "stopped"})
+    (folder / "a.json").write_text('{"schema": "agora.spread"}', encoding="utf-8")
+    page, numbers, _ = _page_numbers_and_output([folder], folder)
+    assert numbers["series"]["runs"] == 2
+    for note in ("Not counted, because the debate broke off: run3.json.", "no debate: a.json."):
+        assert note in page and any(note in said for said in numbers["notes"])
+    _overwrite(files[1], unfinished={"reason": "stopped"})
+    with pytest.raises(ValueError, match="at least two finished debates. Not counted"):
+        write_spread([folder])
+
+
+@pytest.mark.parametrize("spoil, message", [
+    (lambda runs, other: [runs, other / "run1.json"], "give one folder or the transcripts, not both"),
+    (lambda runs, other: [other / "run1.json", runs], "give one folder or the transcripts, not both"),
+    (lambda runs, other: [runs, other], "agora compare takes two folders"),
+    (lambda runs, other: [_overwrite(runs / "run2.json", topic="Tax robots?") and runs], "is about 'Tax robots?'"),
+    (lambda runs, other: [(runs / "foreign.json").write_text("{}", encoding="utf-8") and runs], "foreign.json"),
+    (lambda runs, other: [other], "has 1 transcript(s) (.json); a series needs at least two runs"),
+])
+def test_a_folder_that_is_no_single_series_is_refused(tmp_path, spoil, message):
+    runs, other = tmp_path / "runs", tmp_path / "other"
+    runs.mkdir()
+    other.mkdir()
+    _save(runs, _runs())
+    _save(other, _runs()[:1])
+    result, said = _spread_with_numbers(spoil(runs, other), tmp_path / "numbers.json")
+    assert result.exit_code == 1 and message in said and "Traceback" not in said
+    assert isinstance(result.exception, SystemExit)
+    assert not list(tmp_path.rglob("*.html")) and not (tmp_path / "numbers.json").exists()
+
+
+def test_numbers_do_not_go_into_the_folder_that_was_given(tmp_path):
+    (tmp_path / "runs").mkdir()
+    _save(tmp_path / "runs", _runs())
+    result, said = _spread_with_numbers([tmp_path / "runs"], tmp_path / "runs" / "numbers.json")
+    assert result.exit_code == 1 and "is inside a series" in said
+    assert not (tmp_path / "runs" / "spread.html").exists()
