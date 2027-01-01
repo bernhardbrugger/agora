@@ -20,7 +20,7 @@ from agora.replay import _CSS, DISCLAIMER, _write_page
 from agora.spread import (
     _SPREAD_CSS, NO_POSITION, OUTCOMES_MEAN, STANCES, _check_numbers_target, _phone_css, _range, _request_numbers,
     _requests_row, _setup, _setup_numbers, _split, _stance_numbers, _wrapping_table, _write_numbers, build_spread,
-    left_out_text, read_transcripts, series_files, without_unfinished,
+    left_out_text, naming_series_in, read_transcripts, series_files, without_unfinished,
 )
 from agora.spread import SERIES_NUMBERS_ID as NUMBERS_ID
 
@@ -568,7 +568,8 @@ def write_series_comparison(
     ``numbers_output`` also writes `series_numbers` to a JSON file.
     Unfinished debates and numbers files of agora are passed over and named in the notes.
     Raises ``ValueError`` for the same folder twice, for a folder with fewer than two finished debates,
-    for a file that is no transcript, for mixed topics inside a series, and for two different topics
+    for a file that is no transcript, for mixed topics inside a series (when a folder only holds folders of
+    series, the message names them), and for two different topics
     unless ``any_topic`` is set (the page then says so), and for a ``numbers_output`` that is a
     transcript, the page itself or a ``.json`` file inside one of the two folders or any other series;
     `NumbersNotWritten` when only the page could be written.
@@ -576,7 +577,11 @@ def write_series_comparison(
     folders = [Path(first).resolve(), Path(second).resolve()]
     if folders[0] == folders[1]:
         raise ValueError(f"{first} was given twice; a comparison needs two series")
-    (paths_a, a, left_a), (paths_b, b, left_b) = (_load_series(folder) for folder in folders)
+    loaded = []
+    for folder in folders:
+        with naming_series_in(folder):
+            loaded.append(_load_series(folder))
+    (paths_a, a, left_a), (paths_b, b, left_b) = loaded
     left_out = (left_a, left_b)
     numbers = build_series_comparison(a, b, left_out)
     if not any_topic and not numbers["same_topic"]:

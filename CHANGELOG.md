@@ -7,6 +7,9 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Fixed
+- `agora spread FOLDER` and `agora compare FOLDER FOLDER` name the series in a folder that is none itself, for example the
+  one given to `agora run --repeat` as `--output`: the newest first, each path on a line of its own to copy, ten at most.
+  Until now the error only said that the folder has too few transcripts or mixes topics. Folders inside those are not read.
 - `agora compare FOLDER FOLDER` and `agora spread` pass over the numbers files that agora itself wrote with `--json` and
   name them. Until now one such file among the runs, where agora let you put it at first, ended the command with "is not
   an agora transcript". Any other foreign `.json` is still an error, and `agora spread` now names a file that is not JSON.

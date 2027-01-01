@@ -9,10 +9,11 @@ escapes every string from the transcripts.
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from html import escape
 from pathlib import Path
 from statistics import median
-from typing import Optional, Sequence
+from typing import Iterator, Optional, Sequence
 
 from agora.claims import MAX_PER_SPEAKER
 from agora.compare import _COMPARE_CSS, _topic_key
@@ -23,6 +24,7 @@ from agora.transcript import SCHEMA_ID as TRANSCRIPT_ID
 NUMBERS_ID = "agora.spread"
 SERIES_NUMBERS_ID = "agora.series_comparison"  # written by series.py, known here because both are passed over
 NUMBERS_VERSION = 1  # raise it when a reader of the --json file would break
+MAX_SERIES_NAMED = 10
 _INSIDE_A_SERIES = "{} is inside a series, a folder that should hold only its runs; choose another folder"
 
 STANCES = ("for", "against", "neutral")
@@ -549,16 +551,39 @@ def spread_numbers(
     }
 
 
-def _is_series(folder: Path) -> bool:
-    """Whether `agora compare` would take ``folder`` as a series now; one foreign ``.json`` in it ends that,
-    a numbers file of agora does not."""
+def _last_run(folder: Path) -> Optional[str]:
+    """When the newest run of the series in ``folder`` was written; None when `agora compare` would not take the
+    folder as a series now. One foreign ``.json`` in it ends that, a numbers file of agora does not."""
     from agora.series import _load_series  # avoid an import cycle
 
     try:
-        _load_series(folder)
+        return max(str(t.get("created", "")) for t in _load_series(folder)[1])
     except (ValueError, OSError, KeyError, TypeError):  # what the command turns into an error message
-        return False
-    return True
+        return None
+
+
+@contextmanager
+def naming_series_in(folder: Path) -> Iterator[None]:
+    """When ``folder`` turns out to be no series, add the series in the folders directly in it to the error.
+
+    Each path gets a line of its own, newest series first, so that it can be copied.
+    """
+    try:
+        yield
+    except ValueError as exc:
+        try:
+            found = [(last, sub) for sub in sorted(folder.iterdir()) if sub.is_dir()
+                     and (last := _last_run(sub)) is not None]
+        except OSError:
+            found = []
+        if not found:
+            raise
+        found.sort(key=lambda item: item[0], reverse=True)
+        lines = [str(sub) for _, sub in found[:MAX_SERIES_NAMED]]
+        head = f"{folder} holds {len(found)} series; give the folder of one of them"
+        if len(found) > len(lines):
+            head += f" (the newest {len(lines)} are listed)"
+        raise ValueError("\n".join([str(exc), f"{head}:", *lines])) from exc
 
 
 def refuse_a_harmful_place(target: Path) -> None:
@@ -570,7 +595,7 @@ def refuse_a_harmful_place(target: Path) -> None:
             data = None
         if isinstance(data, dict) and data.get("schema") == TRANSCRIPT_ID:
             raise ValueError(f"refusing to overwrite a transcript: {target}")
-    if target.suffix.lower() == ".json" and _is_series(target.resolve().parent):
+    if target.suffix.lower() == ".json" and _last_run(target.resolve().parent) is not None:
         raise ValueError(_INSIDE_A_SERIES.format(target))
 
 
@@ -599,6 +624,27 @@ def _write_numbers(target: Path, numbers: dict, written: tuple[str, dict]) -> No
         raise NumbersNotWritten(target, exc, written) from exc
 
 
+def _read_runs(paths: list[Path]) -> tuple[list[Path], list[Path], list[dict], str]:
+    """Every debate among ``paths``, the finished ones, which must be repeats on one topic, with their transcripts,
+    and what to say about the other files."""
+    if len(paths) < 2:
+        raise ValueError("a spread needs at least two transcripts of the same debate")
+    seen = set()
+    for path in paths:
+        if path.resolve() in seen:
+            raise ValueError(f"{path} was given twice; it would count as two runs")
+        seen.add(path.resolve())
+    debates, transcripts, numbers = read_transcripts(paths)
+    runs, transcripts, unfinished = without_unfinished(debates, transcripts)
+    left_out = left_out_text(unfinished, numbers)
+    if len(runs) < 2:
+        raise ValueError(f"a spread needs at least two finished debates. {left_out}")
+    for path, t in zip(runs[1:], transcripts[1:]):
+        if _topic_key(t["topic"]) != _topic_key(transcripts[0]["topic"]):
+            raise ValueError(f"{path} is about {t['topic']!r}, {runs[0]} about {transcripts[0]['topic']!r}")
+    return debates, runs, transcripts, left_out
+
+
 def write_spread(
     files: list[str | Path], output: str | Path | None = None, numbers_output: str | Path | None = None
 ) -> tuple[str, dict]:
@@ -609,7 +655,8 @@ def write_spread(
     ``numbers_output`` also writes `spread_numbers` to a JSON file.
     Unfinished debates and numbers files of agora are passed over and named in the notes.
     Raises ``ValueError`` for fewer than two finished ones, for a file given twice, for a file that is no
-    transcript, for a folder together with anything else, for different topics, and for a
+    transcript, for a folder together with anything else, for different topics (for a folder with series in
+    the folders directly in it, the message names them), and for a
     ``numbers_output`` that is a transcript, the page itself or a ``.json`` file in the folder of a
     transcript or of any other series; `NumbersNotWritten` when only the page could be written.
     """
@@ -617,23 +664,12 @@ def write_spread(
     if any(path.is_dir() for path in paths):
         if len(paths) > 1:
             raise ValueError("give one folder or the transcripts, not both; agora compare takes two folders")
-        paths = series_files(paths[0])
-    if len(paths) < 2:
-        raise ValueError("a spread needs at least two transcripts of the same debate")
-    seen = set()
-    for path in paths:
-        if path.resolve() in seen:
-            raise ValueError(f"{path} was given twice; it would count as two runs")
-        seen.add(path.resolve())
-    given = paths
-    paths, transcripts, numbers = read_transcripts(given)
-    runs, transcripts, unfinished = without_unfinished(paths, transcripts)
-    left_out = left_out_text(unfinished, numbers)
-    if len(runs) < 2:
-        raise ValueError(f"a spread needs at least two finished debates. {left_out}")
-    for path, t in zip(runs[1:], transcripts[1:]):
-        if _topic_key(t["topic"]) != _topic_key(transcripts[0]["topic"]):
-            raise ValueError(f"{path} is about {t['topic']!r}, {runs[0]} about {transcripts[0]['topic']!r}")
+        with naming_series_in(paths[0]):
+            given = series_files(paths[0])
+            paths, runs, transcripts, left_out = _read_runs(given)
+    else:
+        given = paths
+        paths, runs, transcripts, left_out = _read_runs(given)
     labels = [p.name for p in runs]
     page = render_spread(transcripts, labels, left_out)
     target = Path(output) if output else paths[0].with_name("spread.html")

@@ -209,3 +209,10 @@ def test_the_transcript_of_one_command_is_the_input_of_the_next(tmp_path):
 
     [page] = agora("compare", debate(), debate())
     assert "<html" in Path(page).read_text(encoding="utf-8")
+
+
+def test_the_series_in_a_folder_are_named_on_stderr(tmp_path, capsys):
+    (tmp_path / "series").mkdir()
+    _save(tmp_path / "series", [_debate([{"Ada": FOR}], (0.1,))] * 2)
+    code, lines, err = _run(capsys, "spread", tmp_path, "--quiet")
+    assert (code, lines) == (1, []) and err.endswith(str(tmp_path / "series"))

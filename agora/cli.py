@@ -42,6 +42,14 @@ def _print_only_paths() -> None:
     click.get_current_context().with_resource(renderer.paths_only())
 
 
+def _print_error(exc: Exception) -> None:
+    """The message; lines after the first are paths to copy, so nothing in them is cut, wrapped or replaced."""
+    message, *lines = str(exc).split("\n")
+    renderer.alert(f"[bold red]Error:[/bold red] {escape(message)}")
+    for line in lines:
+        renderer.alert(line, markup=False, emoji=False, highlight=False, soft_wrap=True)
+
+
 @click.group()
 @click.version_option(package_name="agora-debate")
 def cli():
@@ -477,7 +485,7 @@ def compare_cmd(
         else:
             path, summary = write_comparison(first, second, output, any_topic)
     except (ValueError, OSError) as exc:
-        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        _print_error(exc)
         sys.exit(1)
     except (KeyError, TypeError) as exc:
         renderer.alert(f"[bold red]Error:[/bold red] a transcript is missing a field the comparison needs: {escape(str(exc))}")
@@ -520,7 +528,7 @@ def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str
     except NumbersNotWritten as exc:
         (path, spread), failed = exc.written, exc
     except (ValueError, OSError) as exc:
-        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        _print_error(exc)
         sys.exit(1)
     except (KeyError, TypeError) as exc:
         renderer.alert(f"[bold red]Error:[/bold red] a transcript is missing a field the spread needs: {escape(str(exc))}")

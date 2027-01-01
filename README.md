@@ -619,6 +619,7 @@ agora run --topic "Topic" --preset neutral --repeat 5 --ask-sources    # also co
 agora run --topic "Topic" --preset neutral --repeat 5 --dry-run        # free; shows the layout, canned runs never differ
 agora spread ./my_reports/repeat_topic_20261228_120000                 # the same page again, from the folder of a series
 agora spread ./runs/one.json ./runs/two.json ./runs/three.json         # or from single transcripts you already have
+agora spread ./my_reports                                              # no series itself: an error that names the series in it
 # The numbers of the page as a JSON file, for a table or chart of your own (keys: see below); works with spread and --repeat
 agora spread ./my_reports/repeat_topic_20261228_120000 --json numbers.json
 agora run --topic "Topic" --preset neutral --repeat 5 --json numbers.json

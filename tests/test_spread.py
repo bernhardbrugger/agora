@@ -9,12 +9,14 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from agora.cli import cli
+from agora import renderer
+from agora.cli import _print_error, cli
 from agora.spread import (
     build_spread,
     could_still_differ,
     headline,
     notes,
+    refuse_a_harmful_place,
     render_spread,
     requests_text,
     spread_numbers,
@@ -540,3 +542,85 @@ def test_numbers_do_not_go_into_the_folder_that_was_given(tmp_path):
     result, said = _spread_with_numbers([tmp_path / "runs"], tmp_path / "runs" / "numbers.json")
     assert result.exit_code == 1 and "is inside a series" in said
     assert not (tmp_path / "runs" / "spread.html").exists()
+
+
+def _dated_series(folder: Path, day: int, runs: int = 2) -> Path:
+    """A series whose last run was written on that day of May 2026; the files themselves are all equally old."""
+    folder.mkdir(parents=True)
+    _save(folder, [{**t, "created": f"2026-05-{day - i:02}T10:00:00Z"} for i, t in enumerate(_runs()[:runs])])
+    return folder
+
+
+def _named(given) -> tuple[str, list[str]]:
+    """The error of `agora spread` and the paths below it, as printed."""
+    result = CliRunner().invoke(cli, ["spread", *map(str, given)])
+    assert result.exit_code == 1 and isinstance(result.exception, SystemExit)
+    head, colon, paths = result.output.partition("give the folder of one of them")
+    return " ".join((head + colon).split()), paths.partition(":\n")[2].splitlines()
+
+
+def test_a_folder_of_series_names_them_newest_first(tmp_path):
+    old = _dated_series(tmp_path / "a", 10)
+    new, middle = _dated_series(tmp_path / "b [red]", 25), _dated_series(tmp_path / "c", 15)
+    _dated_series(tmp_path / "deeper" / "d", 20)  # not directly in the folder
+    _dated_series(tmp_path / "only_one_run", 20, runs=1)
+    (tmp_path / "empty").mkdir()
+    said, paths = _named([tmp_path])
+    assert "has 0 transcript(s) (.json); a series needs at least two runs" in said and "holds 3 series" in said
+    assert paths == [str(new), str(middle), str(old)]
+    assert not list(tmp_path.rglob("*.html"))
+
+
+def test_a_path_below_an_error_is_printed_as_it_is(capsys, monkeypatch):
+    monkeypatch.setattr(renderer.console, "width", 30)
+    path = "/runs/:smile: [red]/a path longer than the terminal is wide"  # Windows allows no colon in a folder name
+    _print_error(ValueError(f"no [red] series\n{path}"))
+    assert capsys.readouterr().out.splitlines() == ["Error: no [red] series", path]
+
+
+def test_many_series_are_counted_and_the_newest_listed(tmp_path):
+    for day in range(10, 22):
+        _dated_series(tmp_path / f"s{day}", day)
+    result = CliRunner().invoke(cli, ["spread", str(tmp_path)])
+    assert "holds 12 series; give the folder of one of them (the newest 10 are listed):" in result.output
+    assert _named([tmp_path])[1] == [str(tmp_path / f"s{day}") for day in range(21, 11, -1)]
+
+
+def test_single_debates_next_to_a_series_do_not_hide_it(tmp_path):
+    series = _dated_series(tmp_path / "series", 10)
+    for singles, message in ((1, "has 1 transcript(s)"), (2, "is about 'Tax robots?'")):
+        files = _save(tmp_path, _runs()[:singles])
+        if singles == 2:
+            _overwrite(files[1], topic="Tax robots?")
+        said, paths = _named([tmp_path])
+        assert message in said and paths == [str(series)]
+
+
+def test_without_a_series_below_the_error_stays_as_it_was(tmp_path):
+    (tmp_path / "sub").mkdir()
+    _save(tmp_path / "sub", _runs()[:1])
+    with pytest.raises(ValueError) as error:
+        write_spread([tmp_path])
+    assert str(error.value) == f"{tmp_path} has 0 transcript(s) (.json); a series needs at least two runs"
+
+
+def test_a_folder_of_runs_is_read_although_it_holds_a_series(tmp_path):
+    _dated_series(tmp_path / "series", 10)
+    _save(tmp_path, _runs())
+    assert write_spread([tmp_path])[1]["runs"] == len(_runs())
+
+
+def test_numbers_stay_out_of_a_series_without_dates(tmp_path):
+    files = _save(tmp_path, _runs())
+    for path in files:
+        _overwrite(path, created=None)
+    with pytest.raises(ValueError, match="is inside a series"):
+        refuse_a_harmful_place(tmp_path / "numbers.json")
+
+
+def test_an_unfinished_first_debate_still_decides_where_the_page_goes(tmp_path):
+    (tmp_path / "first").mkdir()
+    (tmp_path / "rest").mkdir()
+    broken, rest = _save(tmp_path / "first", _runs()[:1]), _save(tmp_path / "rest", _runs())
+    _overwrite(broken[0], unfinished={"reason": "stopped"})
+    assert write_spread([*broken, *rest])[0] == str(tmp_path / "first" / "spread.html")

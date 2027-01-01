@@ -739,3 +739,18 @@ def test_a_page_never_replaces_the_numbers_it_passed_over(tmp_path):
     _put(folders[0], OWN)
     with pytest.raises(ValueError, match="refusing to overwrite"):
         write_series_comparison(*folders, output=Path(folders[0]) / "numbers.json")
+
+
+@pytest.mark.parametrize("position", [0, 1])
+def test_a_folder_of_series_names_them_in_a_comparison_too(tmp_path, position):
+    series, _ = _folders(tmp_path, _series(Ada="ff"), _series(Ada="aa"))
+    (tmp_path / "reports").mkdir()
+    below = Path(_folders(tmp_path / "reports", _series(Ada="ff"), _series(Ada="f"))[0])  # "two" has a single run
+    given = [series]
+    given.insert(position, str(tmp_path / "reports"))
+    result = CliRunner().invoke(cli, ["compare", *given])
+    assert result.exit_code == 1
+    said = " ".join(result.output.split())
+    assert "has 0 transcript(s)" in said and "holds 1 series; give the folder of one of them:" in said
+    assert result.output.splitlines()[-1] == str(below.resolve())
+    assert not list(tmp_path.rglob("*.html"))
