@@ -600,6 +600,10 @@ agora run --topic "Topic" --preset neutral --output ./my_reports
 # If the folder cannot be written when the debate is over (disk full, network drive gone), both files go to a temporary
 # folder that the error names; if that fails too, the transcript is printed to stderr. The exit code is 1.
 
+# If a debate breaks off (provider error, used-up quota, Ctrl+C), the speeches finished so far are saved as
+# debate_<topic>_<time>_unfinished.md and .json, without a synthesis; the exit code is 1. agora replay shows them, agora
+# spread and the comparison of two folders pass over them by name, and a debate cannot be resumed from them.
+
 # Compare two debates on the same topic (another model, format or number of rounds) on one HTML page: what was
 # different in the setup, each speaker's stance per round, consensus, open questions (CRUX: lines), both syntheses.
 # No model is called. Different topics are refused unless you add --any-topic.

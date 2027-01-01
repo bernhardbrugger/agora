@@ -14,13 +14,14 @@ from functools import lru_cache
 from html import escape
 from math import comb
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 from agora.compare import _COMPARE_CSS, _topic_key
 from agora.replay import _CSS, DISCLAIMER, _write_page, load_transcript
 from agora.spread import (
     _SPREAD_CSS, NO_POSITION, OUTCOMES_MEAN, STANCES, _check_numbers_target, _phone_css, _range, _request_numbers,
     _requests_row, _setup, _setup_numbers, _split, _stance_numbers, _wrapping_table, _write_numbers, build_spread,
+    left_out_text, without_unfinished,
 )
 
 NUMBERS_ID = "agora.series_comparison"
@@ -222,9 +223,12 @@ def holm(p_values: list[float]) -> list[float]:
     return adjusted
 
 
-def build_series_comparison(a: list[dict], b: list[dict]) -> dict:
-    """The numbers behind the page: both spreads, a test per speaker and one of the consensus, setup differences."""
-    spreads = [build_spread(a), build_spread(b)]
+def build_series_comparison(a: list[dict], b: list[dict], left_out: Sequence[Sequence[str]] = ((), ())) -> dict:
+    """The numbers behind the page: both spreads, a test per speaker and one of the consensus, setup differences.
+
+    ``left_out`` names the unfinished debates of each series.
+    """
+    spreads = [build_spread(a, left_out[0]), build_spread(b, left_out[1])]
     sides = [{s["name"]: s for s in spread["speakers"]} for spread in spreads]
     speakers = []
     for name in dict.fromkeys([*sides[0], *sides[1]]):
@@ -344,6 +348,8 @@ def notes(c: dict) -> list[str]:
             "layout, not a result."
         )
     for label, spread in zip("AB", c["spreads"]):
+        if spread["left_out"]:
+            out.append(f"Series {label}: {left_out_text(spread['left_out'])}")
         if spread["differs"]:
             out.append(
                 f"The debates inside series {label} are not pure repeats, they differ in: "
@@ -393,10 +399,12 @@ def result_text(row: dict) -> str:
     return row["result"] if row["p"] is None else f"{row['result']}, {p_text(row['p'])}"
 
 
-def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, str]) -> str:
+def render_series_comparison(
+    a: list[dict], b: list[dict], labels: tuple[str, str], left_out: Sequence[Sequence[str]] = ((), ())
+) -> str:
     """Return the page as one HTML string; ``labels`` name the two series (folder names)."""
     e = escape  # quote=True by default: safe in text and in attribute values
-    c = build_series_comparison(a, b)
+    c = build_series_comparison(a, b, left_out)
     first = [a[0], b[0]]
     out: list[str] = []
     add = out.append
@@ -483,13 +491,15 @@ def render_series_comparison(a: list[dict], b: list[dict], labels: tuple[str, st
     return "\n".join(out) + "\n"
 
 
-def series_numbers(a: list[dict], b: list[dict], labels: tuple[str, str]) -> dict:
+def series_numbers(
+    a: list[dict], b: list[dict], labels: tuple[str, str], left_out: Sequence[Sequence[str]] = ((), ())
+) -> dict:
     """What `--json` writes: the numbers of the page under stable keys, None where the page has nothing to say.
 
     ``p`` is the p-value after the correction, unrounded. Series, speakers and requests carry their two sides as
     ``a`` and ``b``.
     """
-    c = build_series_comparison(a, b)
+    c = build_series_comparison(a, b, left_out)
 
     def stances(side: Optional[dict]) -> Optional[dict]:
         return None if side is None else _stance_numbers(side)
@@ -532,8 +542,9 @@ def series_numbers(a: list[dict], b: list[dict], labels: tuple[str, str]) -> dic
     }
 
 
-def _load_series(folder: Path) -> tuple[list[Path], list[dict]]:
-    """Every transcript directly in ``folder``; they must be runs of one topic."""
+def _load_series(folder: Path) -> tuple[list[Path], list[dict], list[str]]:
+    """Every transcript file directly in ``folder``, the finished debates, which must be runs of one topic, and the
+    names of the unfinished ones."""
     paths = sorted(folder.glob("*.json"))
     if len(paths) < 2:
         raise ValueError(f"{folder} has {len(paths)} transcript(s) (.json); a series needs at least two runs")
@@ -543,10 +554,15 @@ def _load_series(folder: Path) -> tuple[list[Path], list[dict]]:
             transcripts.append(load_transcript(path))
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:  # these do not name the file
             raise ValueError(f"{path} is not valid JSON: {exc}") from exc
-    for path, t in zip(paths[1:], transcripts[1:]):
+    runs, transcripts, left_out = without_unfinished(paths, transcripts)
+    if len(runs) < 2:
+        raise ValueError(
+            f"{folder} has {len(runs)} finished debate(s); a series needs at least two. {left_out_text(left_out)}"
+        )
+    for path, t in zip(runs[1:], transcripts[1:]):
         if _topic_key(t["topic"]) != _topic_key(transcripts[0]["topic"]):
-            raise ValueError(f"{path} is about {t['topic']!r}, {paths[0]} about {transcripts[0]['topic']!r}")
-    return paths, transcripts
+            raise ValueError(f"{path} is about {t['topic']!r}, {runs[0]} about {transcripts[0]['topic']!r}")
+    return paths, transcripts, left_out
 
 
 def write_series_comparison(
@@ -557,7 +573,8 @@ def write_series_comparison(
 
     The page goes next to the first folder as ``FIRST_vs_SECOND.html`` unless ``output`` is given;
     ``numbers_output`` also writes `series_numbers` to a JSON file.
-    Raises ``ValueError`` for the same folder twice, for a folder with fewer than two transcripts,
+    Unfinished debates are passed over and named in the notes.
+    Raises ``ValueError`` for the same folder twice, for a folder with fewer than two finished debates,
     for a file that is no transcript, for mixed topics inside a series, and for two different topics
     unless ``any_topic`` is set (the page then says so), and for a ``numbers_output`` that is a
     transcript, the page itself or a ``.json`` file inside one of the two folders or any other series;
@@ -566,8 +583,9 @@ def write_series_comparison(
     folders = [Path(first).resolve(), Path(second).resolve()]
     if folders[0] == folders[1]:
         raise ValueError(f"{first} was given twice; a comparison needs two series")
-    (paths_a, a), (paths_b, b) = (_load_series(folder) for folder in folders)
-    numbers = build_series_comparison(a, b)
+    (paths_a, a, left_a), (paths_b, b, left_b) = (_load_series(folder) for folder in folders)
+    left_out = (left_a, left_b)
+    numbers = build_series_comparison(a, b, left_out)
     if not any_topic and not numbers["same_topic"]:
         raise ValueError(
             f"the topics differ: {a[0]['topic']!r} and {b[0]['topic']!r}; pass --any-topic to compare them anyway"
@@ -576,7 +594,7 @@ def write_series_comparison(
     target = Path(output) if output else folders[0].with_name(f"{labels[0]}_vs_{labels[1]}.html")
     if numbers_output:
         _check_numbers_target(Path(numbers_output), target, folders)  # before the page, so a refusal writes nothing
-    _write_page(target, render_series_comparison(a, b, labels), *paths_a, *paths_b)
+    _write_page(target, render_series_comparison(a, b, labels, left_out), *paths_a, *paths_b)
     if numbers_output:
-        _write_numbers(Path(numbers_output), series_numbers(a, b, labels), (str(target), numbers))
+        _write_numbers(Path(numbers_output), series_numbers(a, b, labels, left_out), (str(target), numbers))
     return str(target), numbers

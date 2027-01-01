@@ -15,7 +15,7 @@ from agora.moderator import Moderator
 from agora.providers.base import LLMProvider
 from agora import renderer
 from agora.scorecard import build_scorecard, scorecard_markdown
-from agora.transcript import build_transcript, save_transcript, write_whole
+from agora.transcript import NO_SYNTHESIS, build_transcript, save_transcript, write_whole
 
 
 # ---------------------------------------------------------------------------
@@ -140,6 +140,9 @@ def run_debate(
     """
     Run a full structured debate and return the path to the saved report.
 
+    When it breaks off after at least one speech (an error or Ctrl+C), the finished speeches are saved, marked as
+    unfinished, and ``DebateUnfinished`` is raised; before the first speech the error passes through unchanged.
+
     ``evidence`` (from ``agora.evidence.load_evidence``) is given to every speaker,
     listed in the report and recorded in the transcript.
 
@@ -189,82 +192,91 @@ def run_debate(
 
     effective_rounds = rounds
     current_round = 0
+    synthesis = ""
+    broke_off: Optional[BaseException] = None
 
-    while current_round < effective_rounds:
-        current_round += 1
-        if phases and effective_rounds == len(phases):
-            phase = phases[current_round - 1]
-        else:  # no format, or --dynamic cut the debate short
-            phase = determine_phase(current_round, effective_rounds)
-        renderer.print_round_header(current_round, effective_rounds, phase)
+    try:
+        while current_round < effective_rounds:
+            current_round += 1
+            if phases and effective_rounds == len(phases):
+                phase = phases[current_round - 1]
+            else:  # no format, or --dynamic cut the debate short
+                phase = determine_phase(current_round, effective_rounds)
+            renderer.print_round_header(current_round, effective_rounds, phase)
 
-        # ── Moderator intervention (skip round 1 — no history yet) ──────
-        intervention: Optional[str] = None
-        if moderator_interventions and current_round > 1 and consensus_scores:
-            last_score = consensus_scores[-1]
-            intervention = moderator.generate_intervention(
-                topic, history, agent_names, current_round, last_score
-            )
-        if ask_sources:
-            requests = source_requests(history, current_round, 1 + sum(len(r) for r in asked.values()))
-            if requests:
-                asked[current_round] = requests
-                intervention = "\n\n".join(filter(None, [intervention, request_text(requests)]))
-        if intervention:
-            interventions[current_round] = intervention
-            renderer.print_moderator_intervention(intervention, current_round)
-
-        # ── Agent responses ──────────────────────────────────────────────
-        for agent in agents:
-            if stream:
-                text = renderer.print_agent_response_stream(
-                    agent, topic, current_round, effective_rounds,
-                    history, phase, intervention,
+            # ── Moderator intervention (skip round 1 — no history yet) ──────
+            intervention: Optional[str] = None
+            if moderator_interventions and current_round > 1 and consensus_scores:
+                last_score = consensus_scores[-1]
+                intervention = moderator.generate_intervention(
+                    topic, history, agent_names, current_round, last_score
                 )
-            else:
-                renderer.print_thinking(agent.name)
-                text = agent.respond(
-                    topic, current_round, effective_rounds,
-                    history, phase, intervention,
-                )
-                renderer.print_agent_response(agent.name, text, agent.color, phase)
+            if ask_sources:
+                requests = source_requests(history, current_round, 1 + sum(len(r) for r in asked.values()))
+                if requests:
+                    asked[current_round] = requests
+                    intervention = "\n\n".join(filter(None, [intervention, request_text(requests)]))
+            if intervention:
+                interventions[current_round] = intervention
+                renderer.print_moderator_intervention(intervention, current_round)
 
-            history.append({
-                "round": current_round,
-                "phase": phase,
-                "agent": agent.name,
-                "text": text,
-            })
+            # ── Agent responses ──────────────────────────────────────────────
+            for agent in agents:
+                if stream:
+                    text = renderer.print_agent_response_stream(
+                        agent, topic, current_round, effective_rounds,
+                        history, phase, intervention,
+                    )
+                else:
+                    renderer.print_thinking(agent.name)
+                    text = agent.respond(
+                        topic, current_round, effective_rounds,
+                        history, phase, intervention,
+                    )
+                    renderer.print_agent_response(agent.name, text, agent.color, phase)
 
-        # ── Consensus tracking ───────────────────────────────────────────
-        score = calculate_consensus(history, current_round)
-        consensus_scores.append(score)
-        renderer.print_consensus_meter(score, current_round, consensus_scores)
+                history.append({
+                    "round": current_round,
+                    "phase": phase,
+                    "agent": agent.name,
+                    "text": text,
+                })
 
-        # ── Dynamic early termination ────────────────────────────────────
-        if (
-            dynamic
-            and current_round >= 2
-            and score >= convergence_threshold
-            and current_round < effective_rounds
-            and phase != "closing"
-        ):
-            renderer.print_convergence_notice(score)
-            effective_rounds = current_round + 1  # one more closing round
+            # ── Consensus tracking ───────────────────────────────────────────
+            score = calculate_consensus(history, current_round)
+            consensus_scores.append(score)
+            renderer.print_consensus_meter(score, current_round, consensus_scores)
 
-    # ── Moderator final synthesis ────────────────────────────────────────
-    renderer.print_thinking("Moderator")
-    synthesis = moderator.synthesize(
-        topic, history, agent_names, consensus_scores,
-        instructions=debate_format["synthesis"] if debate_format else None,
-    )
-    renderer.print_moderator_synthesis(synthesis)
+            # ── Dynamic early termination ────────────────────────────────────
+            if (
+                dynamic
+                and current_round >= 2
+                and score >= convergence_threshold
+                and current_round < effective_rounds
+                and phase != "closing"
+            ):
+                renderer.print_convergence_notice(score)
+                effective_rounds = current_round + 1  # one more closing round
+
+        # ── Moderator final synthesis ────────────────────────────────────────
+        renderer.print_thinking("Moderator")
+        synthesis = moderator.synthesize(
+            topic, history, agent_names, consensus_scores,
+            instructions=debate_format["synthesis"] if debate_format else None,
+        )
+    except (Exception, KeyboardInterrupt, SystemExit) as exc:  # SystemExit: how the renderer ends a failed stream
+        if not history:
+            raise
+        broke_off = exc
+    else:
+        renderer.print_moderator_synthesis(synthesis)
 
     transcript = build_transcript(
         topic, agent_configs, rounds, provider_label,
         history, synthesis, consensus_scores, interventions,
         debate_format=debate_format, evidence=evidence,
         source_requests=asked if ask_sources else None,
+        unfinished=_kind_of_stop(broke_off) if broke_off else None,
     )
 
     def save(folder: str) -> str:
@@ -275,28 +287,63 @@ def run_debate(
             disclaimer=disclaimer,
             scorecard=scorecard_markdown(build_scorecard(transcript)),
             evidence=evidence,
+            unfinished=transcript.get("unfinished"),
         )
         transcript_path = save_transcript(Path(report_path).with_suffix(".json"), transcript)
         renderer.print_saved(report_path)
         renderer.print_saved(transcript_path, "Transcript")
         return report_path
 
+    state = "is finished"
+    if broke_off:
+        state = f"broke off in round {current_round} of {effective_rounds} ({_reason(broke_off)})"
     try:
-        return save(output_dir)
+        report = save(output_dir)
     except OSError as exc:  # the replies are paid for: keep them somewhere else
         try:
             rescued = save(tempfile.mkdtemp(prefix="agora_"))
         except OSError as second:
-            raise DebateNotSaved(output_dir, exc, transcript, also=second) from exc
-        raise DebateNotSaved(output_dir, exc, transcript, rescued) from exc
+            raise DebateNotSaved(output_dir, exc, transcript, also=second, state=state) from exc
+        raise DebateNotSaved(output_dir, exc, transcript, rescued, state=state) from exc
+    if broke_off:
+        raise DebateUnfinished(report, state, len(history)) from broke_off
+    return report
 
 
 # ---------------------------------------------------------------------------
 # Report serialisation
 # ---------------------------------------------------------------------------
 
+def _behind(stop: BaseException) -> BaseException:
+    """What made the renderer end a stream with ``SystemExit``, or ``stop`` itself."""
+    return stop.__context__ or stop if isinstance(stop, SystemExit) else stop
+
+
+def _kind_of_stop(stop: BaseException) -> str:
+    """Why a debate broke off, for its files: they get shared, and an error text can quote part of an API key."""
+    cause = _behind(stop)
+    return "stopped by the user" if isinstance(cause, KeyboardInterrupt) else f"error: {type(cause).__name__}"
+
+
+def _reason(stop: BaseException) -> str:
+    """The same for the terminal, with the text of the error."""
+    cause = _behind(stop)
+    return "stopped by you" if isinstance(cause, KeyboardInterrupt) else f"{type(cause).__name__}: {cause}"
+
+
+class DebateUnfinished(Exception):
+    """A debate broke off after ``speeches`` finished speeches; they are saved in ``report`` and its transcript.
+
+    ``__cause__`` is the error, ``KeyboardInterrupt`` or ``SystemExit`` that ended it.
+    """
+
+    def __init__(self, report: str, state: str, speeches: int):
+        self.report, self.speeches = report, speeches
+        super().__init__(f"the debate {state}. Its {speeches} finished speech(es) are saved, marked as unfinished.")
+
+
 class DebateNotSaved(OSError):
-    """A finished debate could not be written to its folder.
+    """A debate could not be written to its folder; ``state`` says whether it is finished or broke off.
 
     ``rescued`` is the report in a temporary folder, with the transcript next to it. It is None when that failed,
     too (``also``, e.g. a full disk); then ``transcript_json`` is the only copy and has to be shown.
@@ -304,7 +351,7 @@ class DebateNotSaved(OSError):
 
     def __init__(
         self, folder: str | Path, error: OSError, transcript: dict,
-        rescued: Optional[str] = None, also: Optional[OSError] = None,
+        rescued: Optional[str] = None, also: Optional[OSError] = None, state: str = "is finished",
     ):
         self.rescued = rescued
         self.transcript_json = json.dumps(transcript, ensure_ascii=False)
@@ -312,7 +359,7 @@ class DebateNotSaved(OSError):
             f"Report and transcript are in {Path(rescued).parent} instead; move them from there, it is a temporary folder."
             if rescued else f"A temporary folder failed, too: {also}."
         )
-        super().__init__(f"the debate is finished but could not be saved in {folder}: {error}. {where}")
+        super().__init__(f"the debate {state} but could not be saved in {folder}: {error}. {where}")
 
 
 def check_output_dir(output_dir: str | Path) -> None:
@@ -353,17 +400,19 @@ def _save_report(
     disclaimer: Optional[str] = None,
     scorecard: Optional[str] = None,
     evidence: Optional[list[dict]] = None,
+    unfinished: Optional[str] = None,
 ) -> str:
     """Serialise the full debate as a Markdown report (the scorecard section goes last).
 
     Evidence cards are listed by id and file name only; their text is in the transcript.
+    ``unfinished`` (why the debate broke off) goes into the file name and to the top of the report.
     """
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     slug = re.sub(r"[^\w]+", "_", topic.lower())[:40].strip("_")
-    path = _claim_path(out, f"debate_{slug}_{timestamp}")
+    path = _claim_path(out, f"debate_{slug}_{timestamp}{'_unfinished' if unfinished else ''}")
 
     trend = " → ".join(f"{s:.0%}" for s in consensus_scores)
 
@@ -381,6 +430,8 @@ def _save_report(
         f"**Consensus trend:** {trend}",
         "",
     ]
+    if unfinished:
+        lines += [f"> **Unfinished:** this debate broke off ({unfinished}). {NO_SYNTHESIS}", ""]
     if disclaimer:
         lines += [f"> **Disclaimer:** {disclaimer}", ""]
     if evidence:
@@ -416,7 +467,7 @@ def _save_report(
         "",
         "# Moderator Synthesis",
         "",
-        synthesis,
+        NO_SYNTHESIS if unfinished else synthesis,
         "",
     ]
     if scorecard:

@@ -22,7 +22,7 @@ from agora.scorecard import (
     steelman_cell,
     unknown_cards_note,
 )
-from agora.transcript import SCHEMA_ID, SCHEMA_VERSION
+from agora.transcript import NO_SYNTHESIS, SCHEMA_ID, SCHEMA_VERSION
 
 DISCLAIMER = (
     "Every speech on this page was written by AI models playing roles. It explores arguments; "
@@ -100,6 +100,9 @@ def render_replay(t: dict) -> str:
         f'<p class="meta">{e(t["created"])} · {e(t["provider"])} · '
         f"{len(rounds)} of {int(t['planned_rounds'])} planned rounds · {e(', '.join(agents))}</p>"
     )
+    if "unfinished" in t:
+        add(f'<p class="note"><strong>Unfinished:</strong> this debate broke off ({e(t["unfinished"])}). '
+            f"{e(NO_SYNTHESIS)}</p>")
     fmt = t.get("format")
     if fmt:
         add(f'<p class="meta">Format: {e(fmt["name"])}</p>')
@@ -256,7 +259,7 @@ def render_replay(t: dict) -> str:
         add("</section>")
 
     add('<section id="synthesis"><h2>Moderator synthesis</h2>')
-    add(f'<div class="turn"><div class="text">{e(t["synthesis"])}</div></div></section>')
+    add(f'<div class="turn"><div class="text">{e(NO_SYNTHESIS if "unfinished" in t else t["synthesis"])}</div></div></section>')
     if fmt:
         add(f'<p class="note"><strong>Disclaimer:</strong> {e(fmt["disclaimer"])}</p>')
     add(f'<p class="note">{e(DISCLAIMER)}</p>')

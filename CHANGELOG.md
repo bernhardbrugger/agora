@@ -7,6 +7,12 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Fixed
+- A debate that breaks off (provider error, used-up quota, Ctrl+C) keeps its finished speeches. Until now everything was
+  lost, because files were only written after the synthesis. Report and transcript are saved as `..._unfinished.md` and
+  `.json` and say that and why the debate broke off; `agora replay` shows them. `agora spread` and the comparison of two
+  folders pass over such a debate and name it, the comparison of two debates refuses it. The exit code is 1, also after
+  Ctrl+C (0 until now while streaming), and `agora mcp` answers with a warning and the report. Transcripts have a new
+  optional field, `unfinished`; the speech that was being written is not kept.
 - A debate that is finished but cannot be saved (disk full, network drive gone) is no longer lost: report and transcript go
   to a temporary folder that is named with the error, exit code 1. If that fails too, the transcript is printed to stderr.
   A series stops there instead of paying for more runs, and `agora mcp` answers with a warning and the report. No cut-off

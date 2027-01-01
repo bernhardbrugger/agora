@@ -12,7 +12,7 @@ import json
 from html import escape
 from pathlib import Path
 from statistics import median
-from typing import Optional
+from typing import Optional, Sequence
 
 from agora.claims import MAX_PER_SPEAKER
 from agora.compare import _COMPARE_CSS, _topic_key
@@ -160,8 +160,20 @@ def _source_requests(cards: list[dict], names: list[str]) -> Optional[dict]:
     return {"runs": len(asked), "claims": sum(s["claims"] for s in speakers), "speakers": speakers}
 
 
-def build_spread(transcripts: list[dict]) -> dict:
-    """The numbers behind the page, in the order the transcripts were given."""
+def without_unfinished(paths: list[Path], transcripts: list[dict]) -> tuple[list[Path], list[dict], list[str]]:
+    """The finished debates with their paths, and the file names of those that broke off: they are no runs."""
+    finished = [(path, t) for path, t in zip(paths, transcripts) if "unfinished" not in t]
+    left_out = [path.name for path, t in zip(paths, transcripts) if "unfinished" in t]
+    return [path for path, _ in finished], [t for _, t in finished], left_out
+
+
+def left_out_text(names: list[str]) -> str:
+    """One sentence that names the unfinished debates, or nothing."""
+    return f"Not counted, because the debate broke off: {', '.join(names)}." if names else ""
+
+
+def build_spread(transcripts: list[dict], left_out: Sequence[str] = ()) -> dict:
+    """The numbers behind the page, in the order the transcripts were given; ``left_out`` names unfinished runs."""
     cards = [build_scorecard(t) for t in transcripts]
     by_name = [{a["name"]: a for a in card["agents"]} for card in cards]
     names = list(dict.fromkeys(name for side in by_name for name in side))
@@ -189,6 +201,7 @@ def build_spread(transcripts: list[dict]) -> dict:
     first = _setup(transcripts[0])
     return {
         "runs": len(transcripts),
+        "left_out": list(left_out),
         "differs": [key for key in first if any(_setup(t)[key] != first[key] for t in transcripts[1:])],
         "canned": any(t["provider"].startswith("dryrun/") for t in transcripts),
         "speakers": speakers,
@@ -244,7 +257,7 @@ def requests_note(requests: dict, runs: int) -> str:
 
 def notes(spread: dict) -> list[str]:
     """What the reader has to know before trusting the numbers."""
-    out = []
+    out = [left_out_text(spread["left_out"])] if spread["left_out"] else []
     if spread["differs"]:
         out.append(
             f"These debates are not pure repeats, they differ in: {', '.join(spread['differs'])}. "
@@ -309,10 +322,10 @@ def _range(percent: Optional[dict]) -> str:
     )
 
 
-def render_spread(transcripts: list[dict], labels: list[str]) -> str:
+def render_spread(transcripts: list[dict], labels: list[str], left_out: Sequence[str] = ()) -> str:
     """Return the spread page as one HTML string; ``labels`` name the runs (file names)."""
     e = escape  # quote=True by default: safe in text and in attribute values
-    s = build_spread(transcripts)
+    s = build_spread(transcripts, left_out)
     first = transcripts[0]
     n = s["runs"]
     out: list[str] = []
@@ -447,12 +460,14 @@ def _request_numbers(speaker: dict) -> dict:
     }
 
 
-def spread_numbers(transcripts: list[dict], labels: list[str], name: Optional[str] = None) -> dict:
+def spread_numbers(
+    transcripts: list[dict], labels: list[str], name: Optional[str] = None, left_out: Sequence[str] = ()
+) -> dict:
     """What `--json` writes: the numbers of the page under stable keys, None where the page has nothing to say.
 
     Keys that `agora compare --json` has too mean the same there. ``labels`` name the runs, ``name`` the series.
     """
-    s = build_spread(transcripts)
+    s = build_spread(transcripts, left_out)
     requests = s["source_requests"]
     return {
         "schema": NUMBERS_ID,
@@ -557,7 +572,8 @@ def write_spread(
 
     The page goes next to the first transcript as ``spread.html`` unless ``output`` is given;
     ``numbers_output`` also writes `spread_numbers` to a JSON file.
-    Raises ``ValueError`` for fewer than two files, for a file given twice, for a file that is no
+    Unfinished debates are passed over and named in the notes.
+    Raises ``ValueError`` for fewer than two finished ones, for a file given twice, for a file that is no
     transcript, for different topics, and for a ``numbers_output`` that is a transcript, the page itself
     or a ``.json`` file in the folder of a transcript or of any other series; `NumbersNotWritten`
     when only the page could be written.
@@ -570,19 +586,21 @@ def write_spread(
         if path.resolve() in seen:
             raise ValueError(f"{path} was given twice; it would count as two runs")
         seen.add(path.resolve())
-    transcripts = [load_transcript(p) for p in paths]
-    for path, t in zip(paths[1:], transcripts[1:]):
+    runs, transcripts, left_out = without_unfinished(paths, [load_transcript(p) for p in paths])
+    if len(runs) < 2:
+        raise ValueError(f"a spread needs at least two finished debates. {left_out_text(left_out)}")
+    for path, t in zip(runs[1:], transcripts[1:]):
         if _topic_key(t["topic"]) != _topic_key(transcripts[0]["topic"]):
-            raise ValueError(f"{path} is about {t['topic']!r}, {paths[0]} about {transcripts[0]['topic']!r}")
-    labels = [p.name for p in paths]
-    page = render_spread(transcripts, labels)
+            raise ValueError(f"{path} is about {t['topic']!r}, {runs[0]} about {transcripts[0]['topic']!r}")
+    labels = [p.name for p in runs]
+    page = render_spread(transcripts, labels, left_out)
     target = Path(output) if output else paths[0].with_name("spread.html")
     folders = list(dict.fromkeys(p.resolve().parent for p in paths))
     if numbers_output:
         _check_numbers_target(Path(numbers_output), target, folders)  # before the page, so a refusal writes nothing
     _write_page(target, page, *paths)
-    written = str(target), build_spread(transcripts)
+    written = str(target), build_spread(transcripts, left_out)
     if numbers_output:
         name = folders[0].name if len(folders) == 1 else None
-        _write_numbers(Path(numbers_output), spread_numbers(transcripts, labels, name), written)
+        _write_numbers(Path(numbers_output), spread_numbers(transcripts, labels, name, left_out), written)
     return written

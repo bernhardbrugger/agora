@@ -70,7 +70,8 @@
         }
       }
     },
-    "synthesis": { "type": "string", "description": "The moderator's final synthesis." },
+    "synthesis": { "type": "string", "description": "The moderator's final synthesis; empty when the debate broke off before it." },
+    "unfinished": { "type": "string", "minLength": 1, "description": "Present only when the debate broke off: `stopped by the user` or `error: ` and the kind of error. The last round may lack speakers and a consensus score. Do not count such a debate as a run." },
     "ask_sources": { "const": true, "description": "Present only when the debate ran with --ask-sources." },
     "format": {
       "type": "object",

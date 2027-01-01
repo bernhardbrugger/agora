@@ -136,7 +136,7 @@ def debate(
     evidence: Optional[list[str]] = None,
 ) -> str:
     """Run one debate and return the text the client sees: file paths, then the full report."""
-    from agora.debate import DebateNotSaved, check_output_dir, run_debate
+    from agora.debate import DebateNotSaved, DebateUnfinished, check_output_dir, run_debate
     from agora.evidence import EvidenceError, cards_from_texts
     from agora.providers.base import LLMProvider
 
@@ -171,6 +171,11 @@ def debate(
         if not exc.rescued:
             return "\n".join([*lines, "Transcript (JSON, the only copy):"]) + "\n\n" + exc.transcript_json
         report_path = Path(exc.rescued)
+    except DebateUnfinished as exc:  # the same, unless it is the server that is being stopped
+        if not isinstance(exc.__cause__, Exception):
+            raise exc.__cause__
+        lines.append(f"Warning: {exc}")
+        report_path = Path(exc.report)
     lines += [f"Report: {report_path}", f"Transcript: {report_path.with_suffix('.json')}"]
     if replay:
         from agora.replay import write_replay

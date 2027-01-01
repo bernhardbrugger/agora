@@ -97,7 +97,7 @@ def render_index(entries: list[dict]) -> str:
 def build_gallery(output_dir: str | Path, samples: Optional[list[dict]] = None) -> list[str]:
     """Run every sample offline, write its replay page and the index; return the written paths."""
     from agora import renderer
-    from agora.debate import run_debate
+    from agora.debate import DebateUnfinished, run_debate
     from agora.evidence import cards_from_texts
     from agora.mcp_server import resolve_request
     from agora.replay import load_transcript, write_replay
@@ -111,16 +111,19 @@ def build_gallery(output_dir: str | Path, samples: Optional[list[dict]] = None) 
             agent_configs, rounds, debate_format = resolve_request(
                 sample["topic"], sample.get("preset"), sample.get("format"), rounds=sample.get("rounds")
             )
-            report = run_debate(
-                topic=sample["topic"],
-                agent_configs=agent_configs,
-                rounds=rounds,
-                provider_name="dryrun",
-                output_dir=tmp,
-                stream=False,
-                debate_format=debate_format,
-                evidence=cards_from_texts(sample.get("evidence", [])) or None,
-            )
+            try:
+                report = run_debate(
+                    topic=sample["topic"],
+                    agent_configs=agent_configs,
+                    rounds=rounds,
+                    provider_name="dryrun",
+                    output_dir=tmp,
+                    stream=False,
+                    debate_format=debate_format,
+                    evidence=cards_from_texts(sample.get("evidence", [])) or None,
+                )
+            except DebateUnfinished as exc:  # canned speeches in a temporary folder: nothing worth keeping
+                raise exc.__cause__
             transcript = Path(report).with_suffix(".json")
             page = write_replay(transcript, out / f"{sample['slug']}.html")
             written.append(page)

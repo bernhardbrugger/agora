@@ -91,10 +91,17 @@ def test_a_series_that_fails_lists_the_finished_files_and_the_error(quiet, tmp_p
     assert len(lines) == 2 * 2 + 1 and {Path(line) for line in lines} == _files(tmp_path)
 
 
-def test_a_single_debate_that_fails_prints_no_path(quiet, tmp_path):
-    code, lines, err = quiet(Scripted(fail_at=2, error=RuntimeError("quota")))
+def test_a_single_debate_that_fails_at_once_prints_no_path(quiet, tmp_path):
+    code, lines, err = quiet(Scripted(fail_at=1, error=RuntimeError("quota")))
     assert (code, lines) == (1, []) and "API Error: RuntimeError: quota" in err
     assert not _files(tmp_path)
+
+
+def test_a_single_debate_that_breaks_off_prints_the_paths_of_what_is_kept(quiet, tmp_path):
+    code, lines, err = quiet(Scripted(fail_at=2, error=RuntimeError("quota")), "--replay")
+    assert code == 1 and "marked as unfinished" in " ".join(err.split())
+    assert [line.rpartition("_unfinished")[2] for line in lines] == [".md", ".json", ".html"]
+    assert {Path(line) for line in lines} == _files(tmp_path)
 
 
 @pytest.mark.parametrize("args, said", [

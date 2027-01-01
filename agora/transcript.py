@@ -12,6 +12,8 @@ from typing import Optional
 SCHEMA_ID = "agora.transcript"
 SCHEMA_VERSION = 1
 
+NO_SYNTHESIS = "The moderator has not summed it up, and the last round may be incomplete."  # an unfinished debate
+
 _POSITION_LINE = re.compile(r"POSITION:\s*(.+?)\s*(?:\n|$)", re.IGNORECASE)
 
 
@@ -33,6 +35,7 @@ def build_transcript(
     debate_format: Optional[dict] = None,
     evidence: Optional[list[dict]] = None,
     source_requests: Optional[dict[int, list[dict]]] = None,
+    unfinished: Optional[str] = None,
 ) -> dict:
     """Return the whole debate as a JSON-ready dict (schema version 1).
 
@@ -40,6 +43,7 @@ def build_transcript(
     with evidence cards, the optional ``evidence`` field records the cards the speakers saw.
     ``source_requests`` (round -> claims asked about, None when ``--ask-sources`` was off) sets
     ``ask_sources`` and, on every round that opened with such a request, ``source_requests``.
+    ``unfinished`` (why the debate broke off) marks a transcript that ends before the synthesis.
     """
     from agora.debate import position_polarity  # avoid an import cycle
 
@@ -77,6 +81,8 @@ def build_transcript(
         "rounds": rounds,
         "synthesis": synthesis,
     }
+    if unfinished:
+        transcript["unfinished"] = unfinished
     if debate_format:
         transcript["format"] = {
             "id": debate_format["id"],

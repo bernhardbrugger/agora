@@ -246,13 +246,16 @@ def write_comparison(
     """Compare two transcript files; return the page's path and the headline.
 
     The page goes next to the first transcript unless ``output`` is given. Raises ``ValueError``
-    for the same file twice, for a file that is no transcript, and for two different topics
+    for the same file twice, for a file that is no transcript or an unfinished debate, and for two different topics
     unless ``any_topic`` is set (the page then says so).
     """
     first, second = Path(first), Path(second)
     if first.resolve() == second.resolve():
         raise ValueError(f"{first} was given twice; a comparison needs two transcripts")
     a, b = load_transcript(first), load_transcript(second)
+    for path, t in ((first, a), (second, b)):
+        if "unfinished" in t:
+            raise ValueError(f"{path} is an unfinished debate; its last stances are no result to compare")
     if not any_topic and not same_topic(a, b):
         raise ValueError(
             f"the topics differ: {a['topic']!r} and {b['topic']!r}; pass --any-topic to compare them anyway"

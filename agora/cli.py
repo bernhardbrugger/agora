@@ -12,7 +12,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from agora.personas import list_presets, load_preset, make_neutral_agents, parse_agent_spec
-from agora.debate import DebateNotSaved, run_debate
+from agora.debate import DebateNotSaved, DebateUnfinished, run_debate
 from agora import renderer
 
 console = Console()
@@ -297,12 +297,17 @@ def run(
     except DebateNotSaved as exc:
         _say_not_saved(exc)
         sys.exit(1)
+    except DebateUnfinished as exc:
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        if make_replay:
+            _write_replay_of(exc.report)
+        sys.exit(1)
     if make_replay and not _write_replay_of(report_path):
         sys.exit(1)
 
 
 def _say_not_saved(exc: DebateNotSaved) -> None:
-    """Name where a finished debate went; when it went nowhere, print the transcript, the last copy of it."""
+    """Name where the debate went; when it went nowhere, print the transcript, the last copy of it."""
     renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
     if not exc.rescued:
         renderer.alert("The transcript follows on stderr. Save it as a .json file, then `agora replay FILE` shows it.")
@@ -371,7 +376,11 @@ def _run_repeated(
     reports, stopped = repeat_debate(
         times, folder, lambda number: renderer.console.rule(f"[bold]Run {number} of {times}[/bold]"), **debate
     )
-    pages_written = [_write_replay_of(report) for report in reports] if make_replay else []
+    unfinished = stopped if isinstance(stopped, DebateUnfinished) else None
+    if unfinished:
+        stopped = unfinished.__cause__
+    saved = [*reports, unfinished.report] if unfinished else reports
+    pages_written = [_write_replay_of(report) for report in saved] if make_replay else []
     if isinstance(stopped, DebateNotSaved):
         _say_not_saved(stopped)
         renderer.alert(
@@ -389,6 +398,11 @@ def _run_repeated(
             f"[bold red]Error:[/bold red] run {len(reports) + 1} of {times} did not finish ({escape(reason)}). "
             f"{len(reports)} finished run(s) are in {escape(str(folder))}."
         )
+        if unfinished:
+            renderer.alert(
+                f"The {unfinished.speeches} finished speech(es) of run {len(reports) + 1} are there, too, marked as "
+                "unfinished; they do not count as a run."
+            )
     if len(reports) > 1:
         _print_spread([str(Path(report).with_suffix(".json")) for report in reports], None, numbers)
     if stopped is not None or not all(pages_written):
@@ -480,7 +494,7 @@ def compare_cmd(
                     renderer.console.print(f"    {escape(speaker['name'])}, {label}: {requests_text(side)}", highlight=False)
             renderer.console.print(f"  [dim]{requests_note(series)}[/dim]", highlight=False)
         for note in notes(series):
-            renderer.console.print(f"  [dim]{note}[/dim]", highlight=False)
+            renderer.console.print(f"  [dim]{escape(note)}[/dim]", highlight=False)
     renderer.print_saved_line(path, "Comparison")
     if numbers:
         _print_numbers_line(numbers, failed)
@@ -521,7 +535,7 @@ def _print_spread(files: list[str], output: Optional[str], numbers: Optional[str
             renderer.console.print(f"  {escape(speaker['name'])}: {requests_text(speaker)}", highlight=False)
         renderer.console.print(f"  [dim]{requests_note(requests, spread['runs'])}[/dim]", highlight=False)
     for note in notes(spread):
-        renderer.console.print(f"  [dim]{note}[/dim]", highlight=False)
+        renderer.console.print(f"  [dim]{escape(note)}[/dim]", highlight=False)
     renderer.print_saved_line(path, "Spread")
     if numbers:
         _print_numbers_line(numbers, failed)
