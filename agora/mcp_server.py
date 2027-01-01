@@ -136,7 +136,7 @@ def debate(
     evidence: Optional[list[str]] = None,
 ) -> str:
     """Run one debate and return the text the client sees: file paths, then the full report."""
-    from agora.debate import check_output_dir, run_debate
+    from agora.debate import DebateNotSaved, check_output_dir, run_debate
     from agora.evidence import EvidenceError, cards_from_texts
     from agora.providers.base import LLMProvider
 
@@ -153,22 +153,32 @@ def debate(
     except (EnvironmentError, ValueError, ImportError) as exc:
         raise DebateRequestError(str(exc)) from None
 
-    report_path = Path(run_debate(
-        topic=topic,
-        agent_configs=agent_configs,
-        rounds=rounds,
-        model=model,
-        provider_name=provider,
-        output_dir=str(output_dir),
-        stream=False,
-        debate_format=debate_format,
-        evidence=cards or None,
-    ))
-    lines = [f"Report: {report_path}", f"Transcript: {report_path.with_suffix('.json')}"]
+    lines = []
+    try:
+        report_path = Path(run_debate(
+            topic=topic,
+            agent_configs=agent_configs,
+            rounds=rounds,
+            model=model,
+            provider_name=provider,
+            output_dir=str(output_dir),
+            stream=False,
+            debate_format=debate_format,
+            evidence=cards or None,
+        ))
+    except DebateNotSaved as exc:  # an answer, not a tool error: a client that tries again would pay again
+        lines.append(f"Warning: {exc}")
+        if not exc.rescued:
+            return "\n".join([*lines, "Transcript (JSON, the only copy):"]) + "\n\n" + exc.transcript_json
+        report_path = Path(exc.rescued)
+    lines += [f"Report: {report_path}", f"Transcript: {report_path.with_suffix('.json')}"]
     if replay:
         from agora.replay import write_replay
 
-        lines.append(f"Replay: {write_replay(report_path.with_suffix('.json'))}")
+        try:
+            lines.append(f"Replay: {write_replay(report_path.with_suffix('.json'))}")
+        except OSError as exc:
+            lines.append(f"Warning: the replay page could not be written: {exc}")
     return "\n".join(lines) + "\n\n" + report_path.read_text(encoding="utf-8")
 
 

@@ -7,6 +7,10 @@ reconstructed from the git history.
 ## [Unreleased]
 
 ### Fixed
+- A debate that is finished but cannot be saved (disk full, network drive gone) is no longer lost: report and transcript go
+  to a temporary folder that is named with the error, exit code 1. If that fails too, the transcript is printed to stderr.
+  A series stops there instead of paying for more runs, and `agora mcp` answers with a warning and the report. No cut-off
+  file stays behind. A replay page that cannot be written is a message now, not a traceback.
 - `agora run` and `agora mcp` check that the report folder can be written before the first model call. Until now a debate
   ran to its end, was paid for and then lost with a traceback when `--output` was a file or not writable, and
   `agora run --repeat` with a file as `--output` never ended on Windows.

@@ -12,7 +12,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from agora.personas import list_presets, load_preset, make_neutral_agents, parse_agent_spec
-from agora.debate import run_debate
+from agora.debate import DebateNotSaved, run_debate
 from agora import renderer
 
 console = Console()
@@ -292,9 +292,21 @@ def run(
         _run_repeated(repeat, output, debate, make_replay, numbers, ask=not yes)
         return
     _check_output_or_exit(output)
-    report_path = run_debate(output_dir=output, **debate)
-    if make_replay:
-        _write_replay_of(report_path)
+    try:
+        report_path = run_debate(output_dir=output, **debate)
+    except DebateNotSaved as exc:
+        _say_not_saved(exc)
+        sys.exit(1)
+    if make_replay and not _write_replay_of(report_path):
+        sys.exit(1)
+
+
+def _say_not_saved(exc: DebateNotSaved) -> None:
+    """Name where a finished debate went; when it went nowhere, print the transcript, the last copy of it."""
+    renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+    if not exc.rescued:
+        renderer.alert("The transcript follows on stderr. Save it as a .json file, then `agora replay FILE` shows it.")
+        click.echo(exc.transcript_json, err=True)
 
 
 def _check_output_or_exit(output: str) -> None:
@@ -308,12 +320,19 @@ def _check_output_or_exit(output: str) -> None:
         sys.exit(1)
 
 
-def _write_replay_of(report_path: str) -> None:
+def _write_replay_of(report_path: str) -> bool:
+    """Write the page of a saved debate; False, after a message, when it cannot be written."""
     from pathlib import Path
 
     from agora.replay import write_replay
 
-    renderer.print_saved_line(write_replay(Path(report_path).with_suffix(".json")), "Replay")
+    try:
+        page = write_replay(Path(report_path).with_suffix(".json"))
+    except OSError as exc:  # report and transcript are there, so the page can be made again
+        renderer.alert(f"[bold red]Error:[/bold red] the debate is saved, but not its replay page: {escape(str(exc))}")
+        return False
+    renderer.print_saved_line(page, "Replay")
+    return True
 
 
 def _run_repeated(
@@ -352,10 +371,14 @@ def _run_repeated(
     reports, stopped = repeat_debate(
         times, folder, lambda number: renderer.console.rule(f"[bold]Run {number} of {times}[/bold]"), **debate
     )
-    if make_replay:
-        for report in reports:
-            _write_replay_of(report)
-    if stopped is not None:
+    pages_written = [_write_replay_of(report) for report in reports] if make_replay else []
+    if isinstance(stopped, DebateNotSaved):
+        _say_not_saved(stopped)
+        renderer.alert(
+            f"The series ends with run {len(reports) + 1} of {times}. "
+            f"{len(reports)} run(s) before it are in {escape(str(folder))}."
+        )
+    elif stopped is not None:
         if isinstance(stopped, KeyboardInterrupt) or (isinstance(stopped, SystemExit) and not stopped.code):
             reason = "stopped by you"
         elif isinstance(stopped, SystemExit):
@@ -368,7 +391,7 @@ def _run_repeated(
         )
     if len(reports) > 1:
         _print_spread([str(Path(report).with_suffix(".json")) for report in reports], None, numbers)
-    if stopped is not None:
+    if stopped is not None or not all(pages_written):
         sys.exit(1)
 
 

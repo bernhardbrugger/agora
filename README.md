@@ -597,6 +597,8 @@ agora run --topic "Topic" --preset neutral --provider openai --model luna
 agora replay ./my_reports/debate_topic_20261119_155605.json            # writes the .html next to it
 agora run --topic "Topic" --preset neutral --replay                    # or write it right after the debate
 agora run --topic "Topic" --preset neutral --output ./my_reports
+# If the folder cannot be written when the debate is over (disk full, network drive gone), both files go to a temporary
+# folder that the error names; if that fails too, the transcript is printed to stderr. The exit code is 1.
 
 # Compare two debates on the same topic (another model, format or number of rounds) on one HTML page: what was
 # different in the setup, each speaker's stance per round, consensus, open questions (CRUX: lines), both syntheses.

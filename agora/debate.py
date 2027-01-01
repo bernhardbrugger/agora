@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import tempfile
 from datetime import datetime
@@ -14,7 +15,7 @@ from agora.moderator import Moderator
 from agora.providers.base import LLMProvider
 from agora import renderer
 from agora.scorecard import build_scorecard, scorecard_markdown
-from agora.transcript import build_transcript, save_transcript
+from agora.transcript import build_transcript, save_transcript, write_whole
 
 
 # ---------------------------------------------------------------------------
@@ -265,23 +266,54 @@ def run_debate(
         debate_format=debate_format, evidence=evidence,
         source_requests=asked if ask_sources else None,
     )
-    report_path = _save_report(
-        topic, agent_configs, effective_rounds, provider_label,
-        history, synthesis, consensus_scores, output_dir,
-        format_name=debate_format["name"] if debate_format else None,
-        disclaimer=disclaimer,
-        scorecard=scorecard_markdown(build_scorecard(transcript)),
-        evidence=evidence,
-    )
-    transcript_path = save_transcript(Path(report_path).with_suffix(".json"), transcript)
-    renderer.print_saved(report_path)
-    renderer.print_saved(transcript_path, "Transcript")
-    return report_path
+
+    def save(folder: str) -> str:
+        report_path = _save_report(
+            topic, agent_configs, effective_rounds, provider_label,
+            history, synthesis, consensus_scores, folder,
+            format_name=debate_format["name"] if debate_format else None,
+            disclaimer=disclaimer,
+            scorecard=scorecard_markdown(build_scorecard(transcript)),
+            evidence=evidence,
+        )
+        transcript_path = save_transcript(Path(report_path).with_suffix(".json"), transcript)
+        renderer.print_saved(report_path)
+        renderer.print_saved(transcript_path, "Transcript")
+        return report_path
+
+    try:
+        return save(output_dir)
+    except OSError as exc:  # the replies are paid for: keep them somewhere else
+        try:
+            rescued = save(tempfile.mkdtemp(prefix="agora_"))
+        except OSError as second:
+            raise DebateNotSaved(output_dir, exc, transcript, also=second) from exc
+        raise DebateNotSaved(output_dir, exc, transcript, rescued) from exc
 
 
 # ---------------------------------------------------------------------------
 # Report serialisation
 # ---------------------------------------------------------------------------
+
+class DebateNotSaved(OSError):
+    """A finished debate could not be written to its folder.
+
+    ``rescued`` is the report in a temporary folder, with the transcript next to it. It is None when that failed,
+    too (``also``, e.g. a full disk); then ``transcript_json`` is the only copy and has to be shown.
+    """
+
+    def __init__(
+        self, folder: str | Path, error: OSError, transcript: dict,
+        rescued: Optional[str] = None, also: Optional[OSError] = None,
+    ):
+        self.rescued = rescued
+        self.transcript_json = json.dumps(transcript, ensure_ascii=False)
+        where = (
+            f"Report and transcript are in {Path(rescued).parent} instead; move them from there, it is a temporary folder."
+            if rescued else f"A temporary folder failed, too: {also}."
+        )
+        super().__init__(f"the debate is finished but could not be saved in {folder}: {error}. {where}")
+
 
 def check_output_dir(output_dir: str | Path) -> None:
     """Create the folder and write a trial file in it; call this before the first model call.
@@ -390,5 +422,5 @@ def _save_report(
     if scorecard:
         lines += ["---", "", scorecard, ""]
 
-    path.write_text("\n".join(lines), encoding="utf-8")
+    write_whole(path, "\n".join(lines))
     return str(path)

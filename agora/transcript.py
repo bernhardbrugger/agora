@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -92,9 +93,21 @@ def build_transcript(
     return transcript
 
 
+def write_whole(path: Path, text: str) -> None:
+    """Write a UTF-8 file; when that fails half-way, leave no cut-off file that a later command would read."""
+    file = path.open("w", encoding="utf-8")  # an error here has changed nothing, so nothing is removed
+    try:
+        with file:
+            file.write(text)
+    except OSError:
+        with suppress(OSError):
+            path.unlink()
+        raise
+
+
 def save_transcript(path: str | Path, transcript: dict) -> str:
     """Write the transcript as UTF-8 JSON and return the path."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(transcript, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_whole(p, json.dumps(transcript, ensure_ascii=False, indent=2) + "\n")
     return str(p)
