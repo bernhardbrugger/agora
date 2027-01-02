@@ -614,7 +614,9 @@ agora compare ./run_a/debate_topic_20261223_120000.json ./run_b/debate_topic_202
 # next to what a comparison with a second series of that length could find at all: 5 runs a side miss most shifts.
 # It also names the runs, and their model calls, that would find a medium shift in at least 80% of cases.
 # All reports, transcripts and spread.html go to their own folder. If a run fails, the finished ones are kept.
+# With --replay each run gets its replay page, too, and the table of all runs on spread.html links to it.
 agora run --topic "Topic" --preset neutral --repeat 5
+agora run --topic "Topic" --preset neutral --repeat 5 --replay
 agora run --topic "Topic" --preset neutral --repeat 5 --ask-sources    # also counts who sourced, withdrew or left claims open
 agora run --topic "Topic" --preset neutral --repeat 5 --dry-run        # free; shows the layout, canned runs never differ
 agora spread ./my_reports/repeat_topic_20261228_120000                 # the same page again, from the folder of a series

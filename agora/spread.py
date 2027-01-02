@@ -9,15 +9,17 @@ escapes every string from the transcripts.
 from __future__ import annotations
 
 import json
+import os
 from contextlib import contextmanager
 from html import escape
 from pathlib import Path
 from statistics import median
 from typing import Iterator, Optional, Sequence
+from urllib.parse import quote
 
 from agora.claims import MAX_PER_SPEAKER
 from agora.compare import _COMPARE_CSS, _topic_key
-from agora.replay import _CSS, DISCLAIMER, _write_page, check_transcript
+from agora.replay import _CSS, DISCLAIMER, REPLAY_MARK, _write_page, check_transcript
 from agora.scorecard import build_scorecard, latest_cruxes
 from agora.transcript import SCHEMA_ID as TRANSCRIPT_ID
 
@@ -102,6 +104,7 @@ def _runs_css(speakers: int) -> str:
 .runs .chip{{white-space:normal}}
 .runs th:last-child,.runs .file{{color:var(--muted);font-weight:400}}
 }}
+.runs a{{color:var(--accent)}}
 """
 
 
@@ -357,8 +360,29 @@ def _range(percent: Optional[dict]) -> str:
     )
 
 
-def render_spread(transcripts: list[dict], labels: list[str], left_out: str = "") -> str:
-    """Return the spread page as one HTML string; ``labels`` name the runs (file names)."""
+def _replay_link(transcript: Path, page: Path) -> Optional[str]:
+    """The address, as seen from ``page``, of the replay page next to ``transcript``; None when there is none.
+
+    Only a replay in the folder of ``page`` or below it: such a link survives moving the folder, and it cannot carry
+    the names of other folders of this computer into a page that is made to be shared.
+    """
+    replay = transcript.parent.resolve() / transcript.with_suffix(".html").name
+    page = page.parent.resolve() / page.name
+    try:
+        inside = replay.relative_to(page.parent)
+        # the page itself can have that name (--output), and so can any other page
+        if replay == page or REPLAY_MARK not in replay.read_text(encoding="utf-8"):
+            return None
+    except (OSError, ValueError):  # not below the page; not there or not readable; no UTF-8
+        return None
+    return quote(os.fsencode(inside.as_posix()))
+
+
+def render_spread(
+    transcripts: list[dict], labels: list[str], left_out: str = "", replays: Sequence[Optional[str]] = ()
+) -> str:
+    """Return the spread page as one HTML string; ``labels`` name the runs (file names), ``replays`` are the
+    addresses of their replay pages, None for a run without one."""
     e = escape  # quote=True by default: safe in text and in attribute values
     s = build_spread(transcripts, left_out)
     first = transcripts[0]
@@ -421,6 +445,12 @@ def render_spread(transcripts: list[dict], labels: list[str], left_out: str = ""
             )
         add(f'<p class="meta">{e(requests_note(requests, n))}</p>')
 
+    def file_cell(i: int) -> str:
+        name = f'<span class="file">{e(labels[i])}</span>'
+        if not any(replays[i:i + 1]):
+            return name
+        return f'{name} <a href="{e(replays[i])}" aria-label="Replay of run {i + 1}">replay</a>'
+
     add("<h2>Every run</h2>")
     table("runs", ["Run", *(e(x["name"]) for x in s["speakers"]), "Rounds", "Final consensus", "Transcript"], [
         [
@@ -429,7 +459,7 @@ def render_spread(transcripts: list[dict], labels: list[str], left_out: str = ""
               for x in s["speakers"]),
             str(len(t["rounds"])),
             "no score" if s["final_each"][i] is None else f"{s['final_each'][i]}%",
-            f'<span class="file">{e(labels[i])}</span>',
+            file_cell(i),
         ]
         for i, t in enumerate(transcripts)
     ])
@@ -654,6 +684,7 @@ def write_spread(
     The page goes next to the first transcript as ``spread.html`` unless ``output`` is given;
     ``numbers_output`` also writes `spread_numbers` to a JSON file.
     Unfinished debates and numbers files of agora are passed over and named in the notes.
+    A run whose replay page lies next to its transcript gets a link to it (see `_replay_link`).
     Raises ``ValueError`` for fewer than two finished ones, for a file given twice, for a file that is no
     transcript, for a folder together with anything else, for different topics (for a folder with series in
     the folders directly in it, the message names them), and for a
@@ -671,8 +702,8 @@ def write_spread(
         given = paths
         paths, runs, transcripts, left_out = _read_runs(given)
     labels = [p.name for p in runs]
-    page = render_spread(transcripts, labels, left_out)
     target = Path(output) if output else paths[0].with_name("spread.html")
+    page = render_spread(transcripts, labels, left_out, [_replay_link(run, target) for run in runs])
     folders = list(dict.fromkeys(p.resolve().parent for p in paths))
     if numbers_output:
         _check_numbers_target(Path(numbers_output), target, folders)  # before the page, so a refusal writes nothing

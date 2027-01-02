@@ -30,6 +30,8 @@ DISCLAIMER = (
     "The consensus score measures how close the speeches are, not who is right."
 )
 
+REPLAY_MARK = "<small>agora debate replay</small>"  # how the spread page knows a replay page
+
 _CSS = """
 :root{--bg:#f7f5f0;--fg:#1d1b18;--muted:#6b665d;--card:#fff;--line:#e2ddd2;--for:#2f7d4f;--against:#b23a2e;--none:#b9b2a5;--accent:#2d4f8a}
 @media (prefers-color-scheme:dark){:root{--bg:#16171a;--fg:#ebe7df;--muted:#a19b90;--card:#1f2125;--line:#33363c;--for:#5cbf83;--against:#e0705f;--none:#5d6068;--accent:#8fb0ea}}
@@ -98,7 +100,7 @@ def render_replay(t: dict) -> str:
     add(f"<style>{_CSS}</style></head><body><main>")
 
     add("<header>")
-    add("<small>agora debate replay</small>")
+    add(REPLAY_MARK)
     add(f"<h1>{e(t['topic'])}</h1>")
     add(
         f'<p class="meta">{e(t["created"])} · {e(t["provider"])} · '

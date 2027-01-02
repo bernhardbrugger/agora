@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from click.testing import CliRunner
 
 from agora import renderer
 from agora.cli import _print_error, cli
+from agora.replay import write_replay
 from agora.spread import (
     build_spread,
     could_still_differ,
@@ -624,3 +626,67 @@ def test_an_unfinished_first_debate_still_decides_where_the_page_goes(tmp_path):
     broken, rest = _save(tmp_path / "first", _runs()[:1]), _save(tmp_path / "rest", _runs())
     _overwrite(broken[0], unfinished={"reason": "stopped"})
     assert write_spread([*broken, *rest])[0] == str(tmp_path / "first" / "spread.html")
+
+
+def _links(page: str | Path) -> list[str]:
+    return re.findall(r'<a href="([^"]*)"', Path(page).read_text(encoding="utf-8"))
+
+
+def test_each_run_with_a_replay_page_links_to_it(tmp_path):
+    files = _save(tmp_path, _runs())
+    for run in (files[0], files[2]):
+        write_replay(run)
+    page, _ = write_spread(files)
+    html = Path(page).read_text(encoding="utf-8")
+    assert _links(page) == ["run1.html", "run3.html"]
+    assert [row[-1] for row in _rows(html, "Every run")] == ["run1.json replay", "run2.json", "run3.json replay", "run4.json"]
+    assert 'aria-label="Replay of run 3"' in html
+    assert "default-src 'none'" in html and "src=" not in html.split("</style>")[1]  # a link, nothing that loads
+
+
+def test_an_unfinished_run_does_not_shift_the_links(tmp_path):
+    files = _save(tmp_path, _runs())
+    _overwrite(files[0], unfinished="stopped")
+    for run in files[:2]:
+        write_replay(run)
+    page, _ = write_spread(files)
+    assert _links(page) == ["run2.html"]
+    assert _rows(Path(page).read_text(encoding="utf-8"), "Every run")[0][-1] == "run2.json replay"
+
+
+def test_a_file_name_is_encoded_in_the_link(tmp_path):
+    name = "50% a&b #1 'ü'"
+    files = [save_transcript(tmp_path / f"{n}.json", t) for n, t in zip((name, "b"), _runs())]
+    write_replay(files[0])
+    (link,) = _links(write_spread(files)[0])
+    assert re.fullmatch(r"[\w%.-]+", link, re.A) and unquote(link) == f"{name}.html"
+
+
+def test_a_page_above_the_runs_links_down_and_the_links_survive_a_move(tmp_path):
+    files = _save(tmp_path / "old" / "my runs", _runs())
+    for run in files:
+        write_replay(run)
+    write_spread(files, tmp_path / "old" / "all.html")
+    moved = (tmp_path / "old").rename(tmp_path / "new")
+    links = _links(moved / "all.html")
+    assert links == [f"my%20runs/run{i}.html" for i in range(1, 5)]
+    assert all((moved / unquote(link)).is_file() for link in links)
+
+
+def test_a_page_elsewhere_has_no_links_and_names_no_folder(tmp_path):
+    files = _save(tmp_path / "secret client", _runs())
+    for run in files:
+        write_replay(run)
+    page, _ = write_spread(files, tmp_path / "share" / "spread.html")
+    assert _links(page) == []
+    assert "secret" not in Path(page).read_text(encoding="utf-8")
+
+
+def test_only_a_replay_page_is_linked(tmp_path):
+    files = _save(tmp_path, _runs())
+    (tmp_path / "run1.html").write_text("<p>my notes</p>", encoding="utf-8")
+    (tmp_path / "run2.html").write_bytes(b"\xff\xfe not UTF-8")
+    (tmp_path / "run3.html").mkdir()
+    write_replay(files[3])
+    page, _ = write_spread(files, tmp_path / "run4.html")  # the page takes the place of that replay
+    assert _links(page) == []

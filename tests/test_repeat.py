@@ -89,6 +89,8 @@ def test_every_run_is_saved_and_the_spread_shows_the_different_endings(run, tmp_
     assert len(list(folder.glob("debate_*.md"))) == len(list(folder.glob("debate_*.json"))) == 3
     assert len(list(folder.glob("debate_*.html"))) == 3
     assert "0 of 2 speaker(s) ended with the same stance in all 3 runs" in (folder / "spread.html").read_text("utf-8")
+    page = (folder / "spread.html").read_text("utf-8")
+    assert all(f'<a href="{replay.name}"' in page for replay in folder.glob("debate_*.html"))
 
 
 def test_a_paid_series_asks_first_and_no_means_no_call(run, tmp_path):

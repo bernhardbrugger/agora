@@ -53,6 +53,9 @@ reconstructed from the git history.
   With up to five speakers it no longer has to be scrolled sideways to reach the final consensus.
 
 ### Added
+- The table "Every run" of the spread page links each run to its replay page when one lies next to the transcript, as after
+  `agora run --repeat N --replay`. The links are relative, so the folder can be moved or shared; a replay that is not in
+  the folder of the spread page or below it gets no link.
 - `agora spread FOLDER` takes the folder of a series, as `agora compare` does, instead of every transcript by name.
 - `agora replay`, `compare`, `spread` and `gallery` take `--quiet` (`-q`) as well: only the paths of the written files on
   stdout, errors on stderr, so the output of one command can be the input of the next.
