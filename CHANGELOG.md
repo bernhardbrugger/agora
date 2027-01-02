@@ -53,6 +53,10 @@ reconstructed from the git history.
   With up to five speakers it no longer has to be scrolled sideways to reach the final consensus.
 
 ### Added
+- `agora resume FILE` goes on with a debate that broke off, from its `..._unfinished.json`: the finished speeches are taken
+  over, and the model is called only for the missing ones and the synthesis. Provider, model and settings are those of the
+  debate; the result is saved as a new debate and counts in its series. The error of a debate that breaks off names the
+  command. Unfinished transcripts have a new optional field for it, `resume`; those saved without it cannot be resumed.
 - The table "Every run" of the spread page links each run to its replay page when one lies next to the transcript, as after
   `agora run --repeat N --replay`. The links are relative, so the folder can be moved or shared; a replay that is not in
   the folder of the spread page or below it gets no link.

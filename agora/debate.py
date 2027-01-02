@@ -136,6 +136,7 @@ def run_debate(
     debate_format: Optional[dict] = None,
     evidence: Optional[list[dict]] = None,
     ask_sources: bool = False,
+    earlier: Optional[dict] = None,
 ) -> str:
     """
     Run a full structured debate and return the path to the saved report.
@@ -149,6 +150,10 @@ def run_debate(
     ``ask_sources`` adds the last round's unsupported claims to the moderator's message and asks
     for a source or a withdrawal (``agora.claims``). It works without interventions, too, and
     makes no model call of its own.
+
+    ``earlier`` (from ``agora.resume``, with the matching arguments) is the transcript of this debate as it broke off:
+    its speeches and moderator messages are taken over and no model is called for them. When the debate breaks off
+    again before anything was added, the error passes through and nothing is saved.
 
     Debate structure:
       Round 1              → Opening statements
@@ -187,7 +192,7 @@ def run_debate(
 
     history: list[dict] = []
     consensus_scores: list[float] = []
-    interventions: dict[int, str] = {}
+    interventions: dict[int, Optional[str]] = {}  # every round that was opened; None: the moderator had nothing to say
     asked: dict[int, list[dict]] = {}
 
     effective_rounds = rounds
@@ -195,18 +200,33 @@ def run_debate(
     synthesis = ""
     broke_off: Optional[BaseException] = None
 
+    rounds_before = earlier["rounds"] if earlier else []
+    speeches_before = sum(len(r["turns"]) for r in rounds_before)
+    opened = {r["number"]: r["moderator"] for r in rounds_before}
+    if earlier and "moderator" in earlier["resume"]:  # asked for, but nobody has answered it yet
+        opened[len(opened) + 1] = earlier["resume"]["moderator"]
+    opened_before = len(opened)
+
     try:
         while current_round < effective_rounds:
             current_round += 1
-            if phases and effective_rounds == len(phases):
+            before = rounds_before[current_round - 1] if current_round <= len(rounds_before) else None
+            said = before["turns"] if before else []
+            show = len(said) < len(agents)  # a round taken over as a whole is not printed again
+            if before:
+                phase = before["phase"]
+            elif phases and effective_rounds == len(phases):
                 phase = phases[current_round - 1]
             else:  # no format, or --dynamic cut the debate short
                 phase = determine_phase(current_round, effective_rounds)
-            renderer.print_round_header(current_round, effective_rounds, phase)
+            if show:
+                renderer.print_round_header(current_round, effective_rounds, phase)
 
             # ── Moderator intervention (skip round 1 — no history yet) ──────
             intervention: Optional[str] = None
-            if moderator_interventions and current_round > 1 and consensus_scores:
+            if current_round in opened:
+                intervention = opened[current_round]
+            elif moderator_interventions and current_round > 1 and consensus_scores:
                 last_score = consensus_scores[-1]
                 intervention = moderator.generate_intervention(
                     topic, history, agent_names, current_round, last_score
@@ -215,13 +235,16 @@ def run_debate(
                 requests = source_requests(history, current_round, 1 + sum(len(r) for r in asked.values()))
                 if requests:
                     asked[current_round] = requests
-                    intervention = "\n\n".join(filter(None, [intervention, request_text(requests)]))
-            if intervention:
-                interventions[current_round] = intervention
+                    if current_round not in opened:
+                        intervention = "\n\n".join(filter(None, [intervention, request_text(requests)]))
+            interventions[current_round] = intervention
+            if intervention and show:
                 renderer.print_moderator_intervention(intervention, current_round)
 
             # ── Agent responses ──────────────────────────────────────────────
-            for agent in agents:
+            for turn in said:
+                history.append({"round": current_round, "phase": phase, "agent": turn["agent"], "text": turn["text"]})
+            for agent in agents[len(said):]:
                 if stream:
                     text = renderer.print_agent_response_stream(
                         agent, topic, current_round, effective_rounds,
@@ -245,7 +268,8 @@ def run_debate(
             # ── Consensus tracking ───────────────────────────────────────────
             score = calculate_consensus(history, current_round)
             consensus_scores.append(score)
-            renderer.print_consensus_meter(score, current_round, consensus_scores)
+            if show:
+                renderer.print_consensus_meter(score, current_round, consensus_scores)
 
             # ── Dynamic early termination ────────────────────────────────────
             if (
@@ -265,7 +289,7 @@ def run_debate(
             instructions=debate_format["synthesis"] if debate_format else None,
         )
     except (Exception, KeyboardInterrupt, SystemExit) as exc:  # SystemExit: how the renderer ends a failed stream
-        if not history:
+        if not history or (earlier and len(history) <= speeches_before and len(interventions) <= opened_before):
             raise
         broke_off = exc
     else:
@@ -278,6 +302,13 @@ def run_debate(
         source_requests=asked if ask_sources else None,
         unfinished=_kind_of_stop(broke_off) if broke_off else None,
     )
+    if broke_off:
+        transcript["resume"] = {
+            "interventions": moderator_interventions, "dynamic": dynamic, "convergence": convergence_threshold,
+        }
+        following = len(transcript["rounds"]) + 1
+        if following in interventions:  # paid for, but no speech has followed that would carry it
+            transcript["resume"]["moderator"] = interventions[following]
 
     def save(folder: str) -> str:
         report_path = _save_report(
@@ -296,7 +327,7 @@ def run_debate(
 
     state = "is finished"
     if broke_off:
-        state = f"broke off in round {current_round} of {effective_rounds} ({_reason(broke_off)})"
+        state = f"broke off in round {current_round} of {effective_rounds} ({reason_of(broke_off)})"
     try:
         report = save(output_dir)
     except OSError as exc:  # the replies are paid for: keep them somewhere else
@@ -325,7 +356,7 @@ def _kind_of_stop(stop: BaseException) -> str:
     return "stopped by the user" if isinstance(cause, KeyboardInterrupt) else f"error: {type(cause).__name__}"
 
 
-def _reason(stop: BaseException) -> str:
+def reason_of(stop: BaseException) -> str:
     """The same for the terminal, with the text of the error."""
     cause = _behind(stop)
     return "stopped by you" if isinstance(cause, KeyboardInterrupt) else f"{type(cause).__name__}: {cause}"

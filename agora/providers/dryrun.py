@@ -15,6 +15,7 @@ from agora.providers.base import LLMProvider
 _NAME_RE = re.compile(r"You are '(.+?)' participating")
 _PHASE_RE = re.compile(r"CURRENT PHASE: (.+?) \(Round (\d+) of (\d+)\)")
 _TOPIC_RE = re.compile(r'(?:debate topic is|Debate topic): "([^"]*)"')
+_SPOKE_RE = re.compile(r"^\[(.+)\]:$", re.M)  # the heading of every speech in the transcript so far
 _CARD_RE = re.compile(r"Evidence cards (E\d+)")  # the first card id from the speaker's rules
 
 # Speakers alternate between the two stances in the order they first speak; every
@@ -60,6 +61,8 @@ class DryRunProvider(LLMProvider):
         name = name_match.group(1) if name_match else "Agent"
         label = phase_match.group(1) if phase_match else "Rebuttal"
         round_num = phase_match.group(2) if phase_match else "?"
+        for earlier in _SPOKE_RE.findall(user):  # a resumed debate starts with a new provider
+            self._speakers.setdefault(earlier, len(self._speakers))
         stance = self._stance(name, label)
         steelman = (
             "STEELMAN: [dry run] the other side's strongest argument goes here.\n"

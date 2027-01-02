@@ -72,6 +72,18 @@
     },
     "synthesis": { "type": "string", "description": "The moderator's final synthesis; empty when the debate broke off before it." },
     "unfinished": { "type": "string", "minLength": 1, "description": "Present only when the debate broke off: `stopped by the user` or `error: ` and the kind of error. The last round may lack speakers and a consensus score. Do not count such a debate as a run." },
+    "resume": {
+      "type": "object",
+      "description": "Present only when the debate broke off (not in files of older versions): what `agora resume` needs and the other fields do not say.",
+      "additionalProperties": false,
+      "required": ["interventions", "dynamic", "convergence"],
+      "properties": {
+        "interventions": { "type": "boolean", "description": "False with --no-interventions." },
+        "dynamic": { "type": "boolean", "description": "True with --dynamic." },
+        "convergence": { "type": "number", "description": "The value of --convergence; used only with --dynamic." },
+        "moderator": { "type": ["string", "null"], "description": "Present only when the round after the last one in `rounds` was already opened: its moderator message, null if the moderator had none." }
+      }
+    },
     "ask_sources": { "const": true, "description": "Present only when the debate ran with --ask-sources." },
     "format": {
       "type": "object",

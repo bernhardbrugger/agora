@@ -602,7 +602,11 @@ agora run --topic "Topic" --preset neutral --output ./my_reports
 
 # If a debate breaks off (provider error, used-up quota, Ctrl+C), the speeches finished so far are saved as
 # debate_<topic>_<time>_unfinished.md and .json, without a synthesis; the exit code is 1. agora replay shows them, agora
-# spread and the comparison of two folders pass over them by name, and a debate cannot be resumed from them.
+# spread and the comparison of two folders pass over them by name.
+# agora resume goes on from there with the same provider, model and settings. It takes the finished speeches over and calls
+# the model only for the missing ones and the synthesis; a speech that was cut off half-way is asked for again. The result
+# is a new debate next to the unfinished file (or in --output), which stays as it is.
+agora resume ./my_reports/debate_topic_20270102_120000_unfinished.json
 
 # Compare two debates on the same topic (another model, format or number of rounds) on one HTML page: what was
 # different in the setup, each speaker's stance per round, consensus, open questions (CRUX: lines), both syntheses.

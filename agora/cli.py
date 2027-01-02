@@ -306,12 +306,26 @@ def run(
         _say_not_saved(exc)
         sys.exit(1)
     except DebateUnfinished as exc:
-        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
-        if make_replay:
-            _write_replay_of(exc.report)
+        _say_unfinished(exc, make_replay)
         sys.exit(1)
     if make_replay and not _write_replay_of(report_path):
         sys.exit(1)
+
+
+def _say_unfinished(exc: DebateUnfinished, make_replay: bool) -> None:
+    """Say that the debate broke off, write its page if wanted, and name the command that goes on with it."""
+    renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+    if make_replay:
+        _write_replay_of(exc.report)
+    _say_how_to_resume(exc)
+
+
+def _say_how_to_resume(exc: DebateUnfinished) -> None:
+    from pathlib import Path
+
+    renderer.alert("To go on from there and pay only for what is missing:")
+    command = f'agora resume "{Path(exc.report).with_suffix(".json")}"'  # to copy, so nothing in it is cut or replaced
+    renderer.alert(command, markup=False, emoji=False, highlight=False, soft_wrap=True)
 
 
 def _say_not_saved(exc: DebateNotSaved) -> None:
@@ -411,9 +425,71 @@ def _run_repeated(
                 f"The {unfinished.speeches} finished speech(es) of run {len(reports) + 1} are there, too, marked as "
                 "unfinished; they do not count as a run."
             )
+            _say_how_to_resume(unfinished)
     if len(reports) > 1:
         _print_spread([str(Path(report).with_suffix(".json")) for report in reports], None, numbers)
     if stopped is not None or not all(pages_written):
+        sys.exit(1)
+
+
+@cli.command(name="resume")
+@click.argument("transcript", type=click.Path(exists=True, dir_okay=False))
+@click.option(
+    "--output", default=None,
+    help="Directory to save the finished debate (default: the folder of the transcript).",
+)
+@click.option("--no-stream", is_flag=True, help="Disable streaming output (show responses only after completion).")
+@click.option(
+    "--replay", "make_replay", is_flag=True, default=False,
+    help="Also write the HTML replay page next to the report.",
+)
+@_quiet_option
+def resume_cmd(transcript: str, output: Optional[str], no_stream: bool, make_replay: bool, quiet: bool) -> None:
+    """Go on with a debate that broke off, from its ..._unfinished.json.
+
+    The finished speeches are taken over; model calls are made, with the same provider and model, only for the
+    missing ones and the synthesis. The result is saved as a new debate, the unfinished file stays as it is.
+    """
+    from pathlib import Path
+
+    from agora.providers.base import LLMProvider
+    from agora.resume import calls_left, debate_arguments, load_unfinished
+
+    if quiet:
+        _print_only_paths()
+    try:
+        earlier = load_unfinished(transcript)
+        debate = debate_arguments(earlier)
+        LLMProvider.resolve(debate["provider_name"], model=debate["model"])
+    except (ValueError, OSError, ImportError) as exc:  # OSError: also a missing API key
+        renderer.alert(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        sys.exit(1)
+    folder = output or str(Path(transcript).parent)
+    _check_output_or_exit(folder)
+    speeches = sum(len(r["turns"]) for r in earlier["rounds"])
+    renderer.console.print(
+        f"  {speeches} finished speech(es) are taken over; {'at most ' if debate['dynamic'] else ''}"
+        f"{calls_left(earlier)} model call(s) to go"
+        f"{' (canned replies, no cost)' if debate['provider_name'].lower() == 'dryrun' else ', plus retries'}.",
+        highlight=False,
+    )
+    try:
+        report_path = run_debate(output_dir=folder, stream=not no_stream, **debate)
+    except DebateNotSaved as exc:
+        _say_not_saved(exc)
+        sys.exit(1)
+    except DebateUnfinished as exc:
+        _say_unfinished(exc, make_replay)
+        sys.exit(1)
+    except (Exception, KeyboardInterrupt, SystemExit) as exc:  # nothing new, so nothing was saved
+        from agora.debate import reason_of
+
+        renderer.alert(
+            f"[bold red]Error:[/bold red] the debate broke off again before anything was added ({escape(reason_of(exc))}). "
+            f"{escape(transcript)} is as it was."
+        )
+        sys.exit(1)
+    if make_replay and not _write_replay_of(report_path):
         sys.exit(1)
 
 
